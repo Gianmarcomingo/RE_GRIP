@@ -18,53 +18,41 @@
   --green:#65d69a;
 }
 * {box-sizing:border-box}
-
 body {
   margin:0;
   background:var(--bg);
   color:var(--text);
   font-family:Inter,sans-serif;
 }
-
 header {
   text-align:center;
   padding:22px;
   border-bottom:1px solid #383d43;
 }
-
 .logo {
   font-family:"Barlow Condensed",sans-serif;
   font-size:43px;
   font-weight:800;
   letter-spacing:2px;
 }
-
 .logo span {color:var(--orange)}
-
 .subtitle {
   font-size:12px;
   color:var(--muted);
   letter-spacing:3px;
 }
-
-main {
-  width:min(900px,94%);
-  margin:25px auto;
-}
-
+main {width:min(900px,94%);margin:25px auto}
 .panel {
   background:var(--panel);
   border-radius:14px;
   padding:20px;
   margin-bottom:18px;
 }
-
 h2 {
   font-family:"Barlow Condensed",sans-serif;
   font-size:26px;
   margin:0 0 15px;
 }
-
 button,.file-label {
   display:block;
   width:100%;
@@ -77,32 +65,16 @@ button,.file-label {
   cursor:pointer;
   text-align:center;
 }
-
-.primary {
-  background:var(--orange);
-  color:white;
-}
-
-.secondary {
-  background:#3a4047;
-  color:white;
-  margin-top:10px;
-}
-
-button:disabled {
-  opacity:.45;
-  cursor:not-allowed;
-}
-
+.primary {background:var(--orange);color:white}
+.secondary {background:#3a4047;color:white;margin-top:10px}
+button:disabled {opacity:.45;cursor:not-allowed}
 .file-label {
   background:#3a4047;
   color:white;
   margin-top:10px;
 }
-
 input {display:none}
-
-#preview,#video {
+#preview {
   display:block;
   width:100%;
   height:auto;
@@ -112,24 +84,24 @@ input {display:none}
   border-radius:8px;
   background:#101214;
 }
-
-#video {display:none}
-
+#video {
+  display:none;
+  width:100%;
+  margin-top:12px;
+  border-radius:8px;
+}
 #status {
   color:var(--muted);
   font-size:13px;
   line-height:1.6;
   margin-top:13px;
 }
-
 #results {display:none}
-
 .total-label {
   font-size:12px;
   color:var(--muted);
   letter-spacing:1px;
 }
-
 .total {
   font-family:"Barlow Condensed",sans-serif;
   font-size:44px;
@@ -137,7 +109,6 @@ input {display:none}
   font-weight:800;
   margin-bottom:15px;
 }
-
 .object-row {
   display:flex;
   justify-content:space-between;
@@ -145,19 +116,13 @@ input {display:none}
   border-bottom:1px solid #41464c;
   font-size:14px;
 }
-
-.object-area {
-  color:var(--green);
-  font-weight:700;
-}
-
+.object-area {color:var(--green);font-weight:700}
 .note {
   color:var(--muted);
   font-size:12px;
   line-height:1.6;
   margin-top:15px;
 }
-
 footer {
   text-align:center;
   padding:20px;
@@ -175,25 +140,19 @@ footer {
 </header>
 
 <main>
-
 <section class="panel">
   <h2>ACQUISIZIONE FOTOGRAFIA</h2>
 
-  <button class="primary" id="cameraBtn">
-    APRI FOTOCAMERA
-  </button>
-
+  <button class="primary" id="cameraBtn">APRI FOTOCAMERA</button>
   <video id="video" autoplay playsinline></video>
 
-  <button class="primary" id="captureBtn"
-          style="display:none;margin-top:10px">
+  <button class="primary" id="captureBtn" style="display:none;margin-top:10px">
     SCATTA FOTOGRAFIA
   </button>
 
   <label class="file-label" for="fileInput">
     CARICA UNA FOTOGRAFIA
   </label>
-
   <input id="fileInput" type="file" accept="image/*">
 
   <canvas id="preview"></canvas>
@@ -202,82 +161,60 @@ footer {
     ANALIZZA E CALCOLA SUPERFICIE
   </button>
 
-  <div id="status">
-    Caricamento del sistema di analisi...
-  </div>
+  <div id="status">Caricamento del motore di analisi...</div>
 </section>
 
 <section class="panel" id="results">
   <h2>RISULTATI</h2>
-
   <div class="total-label">SUPERFICIE TOTALE</div>
   <div class="total" id="total">0,00000 m²</div>
-
   <div id="objectList"></div>
-
   <div class="note">
-    La superficie rappresenta l'area visibile degli oggetti
-    proiettata sul piano del pavimento. La precisione dipende
-    dalla qualità della fotografia e dalla segmentazione.
+    La superficie misurata è la proiezione degli oggetti sul piano
+    del pavimento. La precisione dipende dalla qualità della foto,
+    dal contrasto e dalla corretta individuazione del foglio A4.
   </div>
 </section>
-
 </main>
 
-<footer>
-  RE_GRIP - MISURAZIONE AUTOMATICA
-</footer>
+<footer>RE_GRIP - MISURAZIONE AUTOMATICA</footer>
 
 <script>
-/* =====================================================
-   CONFIGURAZIONE
-===================================================== */
-
-const A4_AREA_M2 = 0.06237;
-
-// Area minima di un oggetto, in percentuale
-// rispetto all'area del foglio A4.
-const MIN_OBJECT_RATIO = 0.001;
-
-// Distanza minima dal colore prevalente del pavimento.
-const MIN_COLOR_THRESHOLD = 22;
-
-let cvReady = false;
-let cameraStream = null;
-let hasImage = false;
-
 const preview = document.getElementById("preview");
 const ctx = preview.getContext("2d");
 const video = document.getElementById("video");
 const statusEl = document.getElementById("status");
 const analyzeBtn = document.getElementById("analyzeBtn");
 
+let cvReady = false;
+let stream = null;
+let hasImage = false;
+
+const PIXELS_PER_MM = 4;
+const MARGIN = 100;
+const MIN_OBJECT_AREA = 500;
+
 function say(message) {
   statusEl.textContent = message;
 }
 
-/* =====================================================
-   CARICAMENTO OPENCV
-===================================================== */
-
-function waitForOpenCV() {
-  if (
-    window.cv &&
-    window.cv.Mat &&
-    window.cv.findContours
-  ) {
+// Attende che OpenCV abbia completato il caricamento.
+function waitOpenCV() {
+  if (window.cv && window.cv.Mat && window.cv.findContours) {
     cvReady = true;
-    say("Sistema pronto. Carica una fotografia.");
+    say("Sistema pronto. Carica una fotografia oppure apri la fotocamera.");
   } else {
-    setTimeout(waitForOpenCV, 300);
+    setTimeout(waitOpenCV, 300);
   }
 }
 
-waitForOpenCV();
-
-/* =====================================================
-   CARICAMENTO IMMAGINE
-===================================================== */
+const cvScript = document.createElement("script");
+cvScript.src = "https://docs.opencv.org/4.x/opencv.js";
+cvScript.async = true;
+cvScript.onload = waitOpenCV;
+cvScript.onerror = () => say("Errore nel caricamento di OpenCV. Controlla la connessione.");
+document.head.appendChild(cvScript);
+waitOpenCV();
 
 function loadImage(image) {
   preview.width = image.naturalWidth || image.width;
@@ -288,7 +225,6 @@ function loadImage(image) {
 
   hasImage = true;
   analyzeBtn.disabled = false;
-
   document.getElementById("results").style.display = "none";
 
   say("Fotografia caricata. Premi ANALIZZA E CALCOLA SUPERFICIE.");
@@ -299,38 +235,24 @@ document.getElementById("fileInput").addEventListener("change", e => {
   if (!file) return;
 
   const image = new Image();
-
   image.onload = () => loadImage(image);
-
-  image.onerror = () => {
-    say("Errore nel caricamento della fotografia.");
-  };
-
+  image.onerror = () => say("Errore nel caricamento della fotografia.");
   image.src = URL.createObjectURL(file);
 });
 
-/* =====================================================
-   FOTOCAMERA
-===================================================== */
-
 document.getElementById("cameraBtn").addEventListener("click", async () => {
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: {ideal:"environment"}
-      },
-      audio:false
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
     });
 
-    video.srcObject = cameraStream;
+    video.srcObject = stream;
     video.style.display = "block";
-
     document.getElementById("captureBtn").style.display = "block";
-
-    say("Fotocamera attiva. Inquadra dall'alto il foglio e gli oggetti.");
-
-  } catch(error) {
-    say("Impossibile aprire la fotocamera. Controlla i permessi.");
+    say("Fotocamera attiva. Inquadra il foglio A4 e gli oggetti dall'alto.");
+  } catch (e) {
+    say("Non riesco ad aprire la fotocamera. Controlla i permessi.");
   }
 });
 
@@ -339,15 +261,14 @@ document.getElementById("captureBtn").addEventListener("click", () => {
 
   preview.width = video.videoWidth;
   preview.height = video.videoHeight;
-
   ctx.drawImage(video,0,0,preview.width,preview.height);
 
   hasImage = true;
   analyzeBtn.disabled = false;
 
-  if (cameraStream) {
-    cameraStream.getTracks().forEach(track => track.stop());
-    cameraStream = null;
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
   }
 
   video.style.display = "none";
@@ -356,486 +277,482 @@ document.getElementById("captureBtn").addEventListener("click", () => {
   say("Fotografia acquisita. Premi ANALIZZA E CALCOLA SUPERFICIE.");
 });
 
-/* =====================================================
-   RICONOSCIMENTO FOGLIO A4
-===================================================== */
+// Ordina i quattro angoli: alto-sinistra, alto-destra,
+// basso-destra, basso-sinistra.
+function orderCorners(points) {
+  const sums = points.map(p => p.x + p.y);
+  const diffs = points.map(p => p.x - p.y);
 
+  return [
+    points[sums.indexOf(Math.min(...sums))],
+    points[diffs.indexOf(Math.max(...diffs))],
+    points[sums.indexOf(Math.max(...sums))],
+    points[diffs.indexOf(Math.min(...diffs))]
+  ];
+}
+
+function distance(a,b) {
+  return Math.hypot(a.x-b.x,a.y-b.y);
+}
+
+// Ricerca del foglio A4.
 function findA4(src) {
-
   const gray = new cv.Mat();
-  const binary = new cv.Mat();
-  const contours = new cv.MatVector();
+  const blur = new cv.Mat();
+  const edges = new cv.Mat();
   const hierarchy = new cv.Mat();
-
-  let best = null;
-  let bestScore = -Infinity;
+  const contours = new cv.MatVector();
 
   try {
-
     cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
-
-    // Il foglio deve essere più luminoso del pavimento.
-    cv.threshold(
-      gray,
-      binary,
-      145,
-      255,
-      cv.THRESH_BINARY
-    );
+    cv.GaussianBlur(gray,blur,new cv.Size(5,5),0);
+    cv.Canny(blur,edges,40,130);
 
     const kernel = cv.getStructuringElement(
-      cv.MORPH_RECT,
-      new cv.Size(5,5)
+      cv.MORPH_RECT,new cv.Size(5,5)
     );
 
-    cv.morphologyEx(
-      binary,
-      binary,
-      cv.MORPH_CLOSE,
-      kernel
-    );
-
-    kernel.delete();
+    try {
+      cv.morphologyEx(edges,edges,cv.MORPH_CLOSE,kernel);
+    } finally {
+      kernel.delete();
+    }
 
     cv.findContours(
-      binary,
-      contours,
-      hierarchy,
-      cv.RETR_LIST,
-      cv.CHAIN_APPROX_SIMPLE
+      edges,contours,hierarchy,
+      cv.RETR_LIST,cv.CHAIN_APPROX_SIMPLE
     );
 
+    let best = null;
+    let bestScore = -Infinity;
     const imageArea = src.cols * src.rows;
 
     for (let i=0; i<contours.size(); i++) {
-
       const contour = contours.get(i);
-      const perimeter = cv.arcLength(contour,true);
       const approx = new cv.Mat();
 
-      cv.approxPolyDP(
-        contour,
-        approx,
-        perimeter * 0.025,
-        true
-      );
+      try {
+        const perimeter = cv.arcLength(contour,true);
+        cv.approxPolyDP(contour,approx,0.025*perimeter,true);
 
-      if (
-        approx.rows === 4 &&
-        cv.isContourConvex(approx)
-      ) {
+        if (approx.rows !== 4 || !cv.isContourConvex(approx)) continue;
 
         const points = [];
-
         for (let j=0; j<4; j++) {
           points.push({
-            x:approx.data32S[j*2],
-            y:approx.data32S[j*2+1]
+            x: approx.data32S[j*2],
+            y: approx.data32S[j*2+1]
           });
         }
 
+        const p = orderCorners(points);
         const area = Math.abs(cv.contourArea(approx));
 
-        let minX=Infinity, maxX=-Infinity;
-        let minY=Infinity, maxY=-Infinity;
+        const w = (distance(p[0],p[1])+distance(p[2],p[3]))/2;
+        const h = (distance(p[1],p[2])+distance(p[3],p[0]))/2;
+        const ratio = Math.max(w,h)/Math.max(1,Math.min(w,h));
 
-        for (const p of points) {
-          minX=Math.min(minX,p.x);
-          maxX=Math.max(maxX,p.x);
-          minY=Math.min(minY,p.y);
-          maxY=Math.max(maxY,p.y);
-        }
+        if (area > imageArea*0.015 &&
+            area < imageArea*0.95 &&
+            ratio > 1.25 && ratio < 1.60) {
 
-        const width=maxX-minX;
-        const height=maxY-minY;
+          const score = area/imageArea - Math.abs(ratio-1.414)*0.03;
 
-        const ratio=Math.max(width,height) /
-                    Math.max(1,Math.min(width,height));
-
-        if (
-          area > imageArea*0.01 &&
-          area < imageArea*0.60 &&
-          ratio > 1.25 &&
-          ratio < 1.60
-        ) {
-
-          // Verifica che il quadrilatero sia effettivamente chiaro.
-          const tempMask = new cv.Mat(
-            src.rows,
-            src.cols,
-            cv.CV_8UC1,
-            new cv.Scalar(0)
-          );
-
-          const polygon = new cv.MatVector();
-          polygon.push_back(approx);
-
-          cv.drawContours(
-            tempMask,
-            polygon,
-            0,
-            new cv.Scalar(255),
-            -1
-          );
-
-          const brightness = cv.mean(gray,tempMask)[0];
-
-          tempMask.delete();
-          polygon.delete();
-
-          if (brightness > 125) {
-
-            const score =
-              area/imageArea -
-              Math.abs(ratio-1.414)*0.03;
-
-            if (score > bestScore) {
-              bestScore=score;
-
-              if (best) best.delete();
-
-              best=approx.clone();
-            }
+          if (score > bestScore) {
+            bestScore = score;
+            best = p;
           }
         }
+      } finally {
+        approx.delete();
+        contour.delete();
       }
-
-      approx.delete();
-      contour.delete();
     }
 
-    if (!best) return null;
+    return best;
 
-    const result = [];
+  } finally {
+    gray.delete();
+    blur.delete();
+    edges.delete();
+    hierarchy.delete();
+    contours.delete();
+  }
+}
+
+// Correzione geometrica del piano.
+// Il foglio viene trasformato alle sue dimensioni reali:
+// 297 x 210 mm oppure 210 x 297 mm.
+function rectify(src,corners) {
+  const w1 = distance(corners[0],corners[1]);
+  const w2 = distance(corners[2],corners[3]);
+  const h1 = distance(corners[1],corners[2]);
+  const h2 = distance(corners[3],corners[0]);
+
+  const landscape = (w1+w2) > (h1+h2);
+
+  const sheetW = landscape ? 297*PIXELS_PER_MM : 210*PIXELS_PER_MM;
+  const sheetH = landscape ? 210*PIXELS_PER_MM : 297*PIXELS_PER_MM;
+
+  const srcPts = cv.matFromArray(4,1,cv.CV_32FC2,[
+    corners[0].x,corners[0].y,
+    corners[1].x,corners[1].y,
+    corners[2].x,corners[2].y,
+    corners[3].x,corners[3].y
+  ]);
+
+  const dstPts = cv.matFromArray(4,1,cv.CV_32FC2,[
+    MARGIN,MARGIN,
+    MARGIN+sheetW,MARGIN,
+    MARGIN+sheetW,MARGIN+sheetH,
+    MARGIN,MARGIN+sheetH
+  ]);
+
+  let H = null;
+  let sourceCorners = null;
+  let transformed = null;
+  let finalH = null;
+  let inverseH = null;
+  let output = null;
+
+  try {
+    H = cv.getPerspectiveTransform(srcPts,dstPts);
+
+    sourceCorners = cv.matFromArray(4,1,cv.CV_32FC2,[
+      0,0,
+      src.cols-1,0,
+      src.cols-1,src.rows-1,
+      0,src.rows-1
+    ]);
+
+    transformed = new cv.Mat();
+    cv.perspectiveTransform(sourceCorners,transformed,H);
+
+    const xs = [];
+    const ys = [];
 
     for (let i=0; i<4; i++) {
-      result.push({
-        x:best.data32S[i*2],
-        y:best.data32S[i*2+1]
-      });
+      xs.push(transformed.data32F[i*2]);
+      ys.push(transformed.data32F[i*2+1]);
     }
 
-    best.delete();
+    const minX = Math.floor(Math.min(...xs))-MARGIN;
+    const minY = Math.floor(Math.min(...ys))-MARGIN;
+    const maxX = Math.ceil(Math.max(...xs))+MARGIN;
+    const maxY = Math.ceil(Math.max(...ys))+MARGIN;
+
+    const width = maxX-minX;
+    const height = maxY-minY;
+
+    if (!Number.isFinite(width) || !Number.isFinite(height) ||
+        width<=0 || height<=0 || width>7000 || height>7000) {
+      throw new Error("Impossibile correggere la prospettiva. Riprova con una foto dall'alto.");
+    }
+
+    // Moltiplicazione della matrice per la traslazione.
+    // Evita la creazione di matrici temporanee non necessarie.
+    const a = H.data64F;
+    const values = [
+      a[0]-minX*a[6], a[1]-minX*a[7], a[2]-minX*a[8],
+      a[3]-minY*a[6], a[4]-minY*a[7], a[5]-minY*a[8],
+      a[6], a[7], a[8]
+    ];
+
+    finalH = cv.matFromArray(3,3,cv.CV_64F,values);
+
+    output = new cv.Mat();
+    cv.warpPerspective(
+      src,output,finalH,
+      new cv.Size(width,height),
+      cv.INTER_LINEAR,
+      cv.BORDER_CONSTANT,
+      new cv.Scalar(0,0,0,0)
+    );
+
+    inverseH = new cv.Mat();
+    cv.invert(finalH,inverseH);
+
+    const result = {
+      image: output,
+      inverse: inverseH,
+      x: MARGIN-minX,
+      y: MARGIN-minY,
+      width: sheetW,
+      height: sheetH
+    };
+
+    // La proprietà delle due matrici passa al chiamante.
+    output = null;
+    inverseH = null;
 
     return result;
 
   } finally {
-    gray.delete();
-    binary.delete();
-    contours.delete();
-    hierarchy.delete();
-
-    if (best) best.delete();
+    srcPts.delete();
+    dstPts.delete();
+    if (H) H.delete();
+    if (sourceCorners) sourceCorners.delete();
+    if (transformed) transformed.delete();
+    if (finalH) finalH.delete();
+    if (output) output.delete();
+    if (inverseH) inverseH.delete();
   }
 }
 
-/* =====================================================
-   CALCOLO AREA FOGLIO
-===================================================== */
-
-function polygonArea(points) {
-
-  let area = 0;
-
-  for (let i=0; i<points.length; i++) {
-    const j=(i+1)%points.length;
-
-    area +=
-      points[i].x*points[j].y -
-      points[j].x*points[i].y;
-  }
-
-  return Math.abs(area/2);
-}
-
-/* =====================================================
-   MASCHERA FOGLIO A4
-===================================================== */
-
-function createSheetMask(rows,cols,corners) {
-
-  const mask = new cv.Mat(
-    rows,
-    cols,
-    cv.CV_8UC1,
-    new cv.Scalar(0)
-  );
-
-  const points = [];
-
-  for (const p of corners) {
-    points.push(p.x,p.y);
-  }
-
-  const polygon = cv.matFromArray(
-    4,
-    1,
-    cv.CV_32SC2,
-    points
-  );
-
-  const vector = new cv.MatVector();
-  vector.push_back(polygon);
-
-  cv.drawContours(
-    mask,
-    vector,
-    0,
-    new cv.Scalar(255),
-    -1
-  );
-
-  polygon.delete();
-  vector.delete();
-
-  return mask;
-}
-
-/* =====================================================
-   SEGMENTAZIONE DEGLI OGGETTI
-===================================================== */
-
-function segmentObjects(src,corners,sheetArea) {
-
+// Segmentazione delle sagome rispetto al colore prevalente del pavimento.
+function segment(image,sheet) {
   const lab = new cv.Mat();
-  const sheetMask = createSheetMask(
-    src.rows,
-    src.cols,
-    corners
-  );
-
-  let mask = null;
-  let kernel = null;
-
+  const valid = new cv.Mat();
+  const excluded = new cv.Mat();
   const contours = new cv.MatVector();
   const hierarchy = new cv.Mat();
 
+  let samplesMat = null;
+  let labels = null;
+  let centers = null;
+  let mask = null;
+  let kernel = null;
+
+  const objects = [];
+
   try {
+    cv.cvtColor(image,lab,cv.COLOR_RGBA2Lab);
 
-    cv.cvtColor(src,lab,cv.COLOR_RGBA2Lab);
+    const total = image.rows*image.cols;
+    const step = Math.max(2,Math.floor(Math.sqrt(total/25000)));
+    const samples = [];
 
-    const valuesL=[];
-    const valuesA=[];
-    const valuesB=[];
+    valid.create(image.rows,image.cols,cv.CV_8UC1);
+    excluded.create(image.rows,image.cols,cv.CV_8UC1);
+    excluded.setTo(new cv.Scalar(0));
 
-    // Campionamento del pavimento, escludendo il foglio.
-    const step = Math.max(
-      2,
-      Math.floor(Math.sqrt(src.rows*src.cols/50000))
+    // Maschera del foglio: viene escluso dall'analisi.
+    const x0 = Math.max(0,Math.floor(sheet.x));
+    const y0 = Math.max(0,Math.floor(sheet.y));
+    const x1 = Math.min(image.cols,Math.ceil(sheet.x+sheet.width));
+    const y1 = Math.min(image.rows,Math.ceil(sheet.y+sheet.height));
+
+    cv.rectangle(
+      excluded,
+      new cv.Point(x0,y0),
+      new cv.Point(x1,y1),
+      new cv.Scalar(255),
+      -1
     );
 
-    for (let y=0; y<src.rows; y+=step) {
-      for (let x=0; x<src.cols; x+=step) {
+    // Campionamento del pavimento fuori dal foglio.
+    for (let y=0; y<image.rows; y++) {
+      for (let x=0; x<image.cols; x++) {
+        const index=y*image.cols+x;
+        const alpha=image.data[index*4+3];
+        valid.data[index]=alpha>0?255:0;
 
-        const index=y*src.cols+x;
+        if (alpha===0 || excluded.data[index]!==0) continue;
 
-        if (sheetMask.data[index] !== 0) continue;
-
-        const pixel=index*3;
-
-        valuesL.push(lab.data[pixel]);
-        valuesA.push(lab.data[pixel+1]);
-        valuesB.push(lab.data[pixel+2]);
+        if (x%step===0 && y%step===0) {
+          const p=index*3;
+          samples.push(
+            lab.data[p],
+            lab.data[p+1],
+            lab.data[p+2]
+          );
+        }
       }
     }
 
-    if (valuesL.length < 100) {
-      throw new Error("Non c'è abbastanza superficie di pavimento visibile.");
+    if (samples.length<300) {
+      throw new Error("Poco pavimento visibile intorno al foglio A4.");
     }
 
-    function median(values) {
-      values.sort((a,b)=>a-b);
-      return values[Math.floor(values.length/2)];
+    const rows=samples.length/3;
+
+    samplesMat=cv.matFromArray(rows,3,cv.CV_32F,samples);
+    labels=new cv.Mat();
+    centers=new cv.Mat();
+
+    cv.kmeans(
+      samplesMat,
+      3,
+      labels,
+      new cv.TermCriteria(
+        cv.TERM_CRITERIA_EPS+cv.TERM_CRITERIA_MAX_ITER,
+        30,
+        0.5
+      ),
+      3,
+      cv.KMEANS_PP_CENTERS,
+      centers
+    );
+
+    const counts=[0,0,0];
+
+    for (let i=0; i<labels.rows; i++) {
+      counts[labels.data32S[i]]++;
     }
 
-    // Colore prevalente del pavimento.
-    const bgL=median(valuesL);
-    const bgA=median(valuesA);
-    const bgB=median(valuesB);
+    const dominant=counts.indexOf(Math.max(...counts));
 
-    // Calcola le differenze cromatiche del campione.
-    const deviations=[];
+    const background=[
+      centers.data32F[dominant*3],
+      centers.data32F[dominant*3+1],
+      centers.data32F[dominant*3+2]
+    ];
 
-    for (let i=0; i<valuesL.length; i++) {
-      deviations.push(
-        Math.hypot(
-          valuesL[i]-bgL,
-          valuesA[i]-bgA,
-          valuesB[i]-bgB
-        )
-      );
+    const distances=[];
+
+    for (let i=0; i<labels.rows; i++) {
+      if (labels.data32S[i]!==dominant) continue;
+
+      const p=i*3;
+      distances.push(Math.hypot(
+        samplesMat.data32F[p]-background[0],
+        samplesMat.data32F[p+1]-background[1],
+        samplesMat.data32F[p+2]-background[2]
+      ));
     }
 
-    const medianDeviation=median(deviations);
+    distances.sort((a,b)=>a-b);
 
-    const absoluteDeviations=deviations.map(
-      d=>Math.abs(d-medianDeviation)
-    );
+    const median=distances[Math.floor(distances.length*0.5)]||0;
+    const deviations=distances.map(v=>Math.abs(v-median)).sort((a,b)=>a-b);
+    const mad=deviations[Math.floor(deviations.length*0.5)]||0;
 
-    const mad=median(absoluteDeviations);
+    const threshold=Math.max(20,median+4*mad);
 
-    const threshold=Math.max(
-      MIN_COLOR_THRESHOLD,
-      medianDeviation+4*mad
-    );
+    mask=new cv.Mat(image.rows,image.cols,cv.CV_8UC1);
 
-    mask = new cv.Mat(
-      src.rows,
-      src.cols,
-      cv.CV_8UC1
-    );
+    for (let y=0; y<image.rows; y++) {
+      for (let x=0; x<image.cols; x++) {
+        const index=y*image.cols+x;
+        const p=index*3;
 
-    // Ogni pixel viene analizzato.
-    for (let y=0; y<src.rows; y++) {
-      for (let x=0; x<src.cols; x++) {
+        const insideSheet=excluded.data[index]!==0;
+        const alpha=image.data[index*4+3];
 
-        const index=y*src.cols+x;
-
-        if (sheetMask.data[index] !== 0) {
+        if (alpha===0 || insideSheet) {
           mask.data[index]=0;
           continue;
         }
 
-        const p=index*3;
-
-        const distance=Math.hypot(
-          lab.data[p]-bgL,
-          lab.data[p+1]-bgA,
-          lab.data[p+2]-bgB
+        const d=Math.hypot(
+          lab.data[p]-background[0],
+          lab.data[p+1]-background[1],
+          lab.data[p+2]-background[2]
         );
 
-        mask.data[index]=
-          distance > threshold ? 255 : 0;
+        mask.data[index]=d>threshold?255:0;
       }
     }
 
-    // Elimina piccoli disturbi e riempie piccole interruzioni.
     kernel=cv.getStructuringElement(
-      cv.MORPH_ELLIPSE,
-      new cv.Size(3,3)
+      cv.MORPH_ELLIPSE,new cv.Size(5,5)
     );
 
-    cv.morphologyEx(
-      mask,
-      mask,
-      cv.MORPH_OPEN,
-      kernel
-    );
-
-    kernel.delete();
-
-    kernel=cv.getStructuringElement(
-      cv.MORPH_ELLIPSE,
-      new cv.Size(7,7)
-    );
-
-    cv.morphologyEx(
-      mask,
-      mask,
-      cv.MORPH_CLOSE,
-      kernel
-    );
+    cv.morphologyEx(mask,mask,cv.MORPH_OPEN,kernel);
+    cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);
 
     cv.findContours(
-      mask,
-      contours,
-      hierarchy,
-      cv.RETR_EXTERNAL,
-      cv.CHAIN_APPROX_SIMPLE
-    );
-
-    const objects=[];
-
-    const minArea=Math.max(
-      100,
-      sheetArea*MIN_OBJECT_RATIO
+      mask,contours,hierarchy,
+      cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE
     );
 
     for (let i=0; i<contours.size(); i++) {
+      const original=contours.get(i);
 
-      const contour=contours.get(i);
+      try {
+        const area=Math.abs(cv.contourArea(original));
 
-      const area=Math.abs(cv.contourArea(contour));
-
-      if (area >= minArea) {
-
-        const points=[];
-
-        for (let j=0; j<contour.rows; j++) {
-          points.push({
-            x:contour.data32S[j*2],
-            y:contour.data32S[j*2+1]
+        if (area>=MIN_OBJECT_AREA) {
+          // Copia indipendente: non dipende più dal contenitore.
+          objects.push({
+            contour:original.clone(),
+            pixels:area
           });
         }
-
-        objects.push({
-          areaPixels:area,
-          points:points
-        });
+      } finally {
+        original.delete();
       }
-
-      contour.delete();
     }
 
     return objects;
 
+  } catch (error) {
+    objects.forEach(obj => obj.contour.delete());
+    objects.length=0;
+    throw error;
+
   } finally {
-
     lab.delete();
-    sheetMask.delete();
+    valid.delete();
+    excluded.delete();
+    hierarchy.delete();
+    contours.delete();
 
+    if (samplesMat) samplesMat.delete();
+    if (labels) labels.delete();
+    if (centers) centers.delete();
     if (mask) mask.delete();
     if (kernel) kernel.delete();
-
-    contours.delete();
-    hierarchy.delete();
   }
 }
 
-/* =====================================================
-   VISUALIZZAZIONE E CALCOLO
-===================================================== */
-
-function showResults(objects,sheetArea) {
-
+// Disegna i contorni sulla fotografia originale e mostra le aree.
+function showResults(objects,inverse) {
   const overlay=document.createElement("canvas");
-
   overlay.width=preview.width;
   overlay.height=preview.height;
 
   const out=overlay.getContext("2d");
-
   out.drawImage(preview,0,0);
 
   out.lineWidth=Math.max(2,preview.width/500);
   out.strokeStyle="#ff7518";
-  out.fillStyle="rgba(255,117,24,0.16)";
+  out.fillStyle="rgba(255,117,24,0.15)";
 
   const list=document.getElementById("objectList");
   list.innerHTML="";
 
   let total=0;
 
-  objects.sort((a,b)=>b.areaPixels-a.areaPixels);
+  objects.sort((a,b)=>b.pixels-a.pixels);
 
   objects.forEach((obj,i)=>{
+    const contour=obj.contour;
+    const points=new cv.Mat(contour.rows,1,cv.CV_32FC2);
+    let original=null;
 
-    // Calibrazione diretta attraverso la superficie del foglio A4.
-    const areaM2 =
-      (obj.areaPixels/sheetArea)*A4_AREA_M2;
+    try {
+      for (let j=0; j<contour.rows; j++) {
+        points.data32F[j*2]=contour.data32S[j*2];
+        points.data32F[j*2+1]=contour.data32S[j*2+1];
+      }
 
+      original=new cv.Mat();
+      cv.perspectiveTransform(points,original,inverse);
+
+      out.beginPath();
+
+      for (let j=0; j<original.rows; j++) {
+        const x=original.data32F[j*2];
+        const y=original.data32F[j*2+1];
+
+        if (j===0) out.moveTo(x,y);
+        else out.lineTo(x,y);
+      }
+
+      out.closePath();
+      out.fill();
+      out.stroke();
+
+    } finally {
+      points.delete();
+      if (original) original.delete();
+    }
+
+    // La rettifica usa 4 pixel per millimetro.
+    // 16 pixel corrispondono quindi a 1 mm².
+    const areaM2=obj.pixels/(PIXELS_PER_MM*PIXELS_PER_MM*1000000);
     total+=areaM2;
-
-    out.beginPath();
-
-    obj.points.forEach((p,j)=>{
-      if (j===0) out.moveTo(p.x,p.y);
-      else out.lineTo(p.x,p.y);
-    });
-
-    out.closePath();
-    out.fill();
-    out.stroke();
 
     const row=document.createElement("div");
     row.className="object-row";
@@ -845,8 +762,7 @@ function showResults(objects,sheetArea) {
 
     const area=document.createElement("span");
     area.className="object-area";
-    area.textContent=
-      areaM2.toFixed(5).replace(".",",")+" m²";
+    area.textContent=areaM2.toFixed(5).replace(".",",")+" m²";
 
     row.append(name,area);
     list.appendChild(row);
@@ -861,14 +777,10 @@ function showResults(objects,sheetArea) {
   document.getElementById("results").style.display="block";
 }
 
-/* =====================================================
-   AVVIO ANALISI
-===================================================== */
-
+// Analisi principale.
 analyzeBtn.addEventListener("click",()=>{
-
   if (!cvReady) {
-    say("Attendi il caricamento del motore di analisi.");
+    say("OpenCV non è ancora pronto. Attendi qualche secondo.");
     return;
   }
 
@@ -880,67 +792,57 @@ analyzeBtn.addEventListener("click",()=>{
   analyzeBtn.disabled=true;
 
   let src=null;
+  let corrected=null;
+  let objects=[];
 
   try {
-
-    say("1/3 - Ricerca automatica del foglio A4...");
+    say("1/4 - Ricerca del foglio A4...");
 
     src=cv.imread(preview);
 
     const corners=findA4(src);
 
     if (!corners) {
-      throw new Error(
-        "Foglio A4 non trovato. Deve essere completamente visibile e ben illuminato."
-      );
+      throw new Error("Foglio A4 non trovato. Deve essere completamente visibile e avere bordi riconoscibili.");
     }
 
-    const sheetArea=polygonArea(corners);
+    say("2/4 - Correzione del piano fotografato...");
 
-    if (!Number.isFinite(sheetArea) || sheetArea<=0) {
-      throw new Error("Area del foglio non valida.");
-    }
+    corrected=rectify(src,corners);
 
-    say("2/3 - Analisi dei pixel e segmentazione degli oggetti...");
+    say("3/4 - Segmentazione automatica degli oggetti...");
 
-    const objects=segmentObjects(
-      src,
-      corners,
-      sheetArea
-    );
+    objects=segment(corrected.image,corrected);
 
     if (objects.length===0) {
-      throw new Error(
-        "Nessun oggetto individuato. Prova con maggiore contrasto rispetto al pavimento."
-      );
+      throw new Error("Non ho trovato sagome distinguibili dal pavimento. Prova con luce uniforme e maggiore contrasto.");
     }
 
-    say("3/3 - Calcolo delle superfici...");
+    say("4/4 - Calcolo delle superfici...");
 
-    showResults(objects,sheetArea);
+    showResults(objects,corrected.inverse);
 
-    say(
-      "Analisi completata. Oggetti individuati: "+
-      objects.length+"."
-    );
+    say("Analisi completata. Oggetti individuati: "+objects.length+".");
 
   } catch(error) {
-
     console.error(error);
-
-    say("ERRORE: "+error.message);
-
+    say("ERRORE: "+(error.message || "Problema durante l'analisi."));
   } finally {
+    objects.forEach(obj => {
+      if (obj.contour) obj.contour.delete();
+    });
+
+    if (corrected) {
+      corrected.image.delete();
+      corrected.inverse.delete();
+    }
 
     if (src) src.delete();
 
     analyzeBtn.disabled=false;
   }
 });
-
 </script>
-
-<script async src="https://docs.opencv.org/4.x/opencv.js"></script>
 
 </body>
 </html>
