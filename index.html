@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ritexturizzazione Prese Arrampicata</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f4f4f9; color: #222; }
+        header { background: #1e293b; color: white; padding: 40px 20px; text-align: center; }
+        header h1 { margin: 0 0 10px 0; font-size: 28px; }
+        .container { max-width: 800px; margin: 20px auto; padding: 20px; background: white; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.08); }
+        h2 { color: #e11d48; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px; }
+        .step { margin-bottom: 15px; line-height: 1.5; }
+        .btn { display: inline-block; background: #e11d48; color: white; padding: 14px 24px; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; width: 100%; margin-top: 10px; }
+        .btn:hover { background: #be123c; }
+        video { width: 100%; border-radius: 8px; margin-top: 15px; background: #000; display: none; }
+        .box-info { background: #fff1f2; border-left: 4px solid #e11d48; padding: 12px; margin: 15px 0; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Nuova Vita alle Tue Prese</h1>
+    <p>Servizio professionale di ritexturizzazione e rigenerazione grip per palestre di arrampicata</p>
+</header>
+
+<div class="container">
+    <h2>Come funziona il servizio</h2>
+    <div class="step"><strong>1. Pulizia profonda:</strong> Rimuoviamo magnesite, gomma e residui accumulati nel tempo.</div>
+    <div class="step"><strong>2. Trattamento superficie:</strong> Prepariamo la presa per accogliere il nuovo strato grippante.</div>
+    <div class="step"><strong>3. Nuova Texture:</strong> Applichiamo una finitura ruvida durevole e delicata sulla pelle, pari al nuovo.</div>
+
+    <h2>Calcola il tuo Preventivo al mq</h2>
+    <div class="box-info">
+        <strong>Istruzioni:</strong> Stendi le prese a terra accanto a un normale <strong>foglio A4 bianco</strong> (21x29,7 cm) e inquadrali dall'alto.
+    </div>
+
+    <button class="btn" onclick="avviaFotocamera()">📷 Attiva Fotocamera Smartphone</button>
+    <video id="camera" autoplay playsinline></video>
+</div>
+
+<script>
+    async function avviaFotocamera() {
+        const video = document.getElementById('camera');
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: "environment" } 
+            });
+            video.srcObject = stream;
+            video.style.display = "block";
+        } catch (err) {
+            alert("Impossibile accedere alla fotocamera. Assicurati di aver dato i permessi dal browser.");
+        }
+    }
+</script>
+
+</body>
+</html>
