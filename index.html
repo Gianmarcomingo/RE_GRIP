@@ -5,44 +5,176 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RE_GRIP - Misurazione superfici</title>
+
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-  --bg:#17191c; --panel:#22262b; --orange:#ff762b;
-  --text:#f4f4f4; --muted:#a9afb7; --green:#42df9b;
+  --bg:#17191c;
+  --panel:#22262b;
+  --orange:#ff762b;
+  --text:#f4f4f4;
+  --muted:#a9afb7;
+  --green:#42df9b;
 }
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Arial,sans-serif}
-header{padding:24px 18px;background:linear-gradient(120deg,#292e34,#17191c);border-bottom:3px solid var(--orange)}
-header h1{font:800 42px 'Barlow Condensed',sans-serif;letter-spacing:2px;margin:0;color:var(--orange)}
-header p{margin:0;color:#ddd;font-size:12px;letter-spacing:3px}
-main{max-width:1000px;margin:22px auto;padding:0 14px}
-.panel{background:var(--panel);border:1px solid #343a42;border-radius:13px;padding:17px;margin-bottom:16px}
-h2{font:700 23px 'Barlow Condensed',sans-serif;margin:0 0 14px;color:var(--orange);letter-spacing:1px}
-label{display:block;color:var(--muted);font-size:12px;margin:10px 0 6px}
-input,button{font:inherit}
-input[type=password],input[type=number]{width:100%;padding:12px;border:1px solid #48515b;border-radius:8px;background:#15181c;color:white}
-button{border:0;border-radius:8px;padding:12px 16px;font-weight:700;cursor:pointer}
-.primary{background:var(--orange);color:#17191c}
-.secondary{background:#3a424b;color:white}
-button:disabled{opacity:.45;cursor:not-allowed}
-.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
-#camera{width:100%;max-height:65vh;background:#08090a;border-radius:9px;display:none}
-#workCanvas{display:block;width:100%;height:auto;border-radius:9px;background:#111;touch-action:manipulation}
-#canvasWrap{position:relative}
-.hint{font-size:13px;line-height:1.55;color:var(--muted)}
-.status{padding:12px;border-radius:8px;background:#171b20;color:#ddd;font-size:13px;margin-top:12px;line-height:1.5}
-.result{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.metric{background:#171b20;padding:14px;border-radius:9px}
-.metric small{display:block;color:var(--muted);font-size:11px;margin-bottom:7px}
-.metric strong{font-size:21px;color:var(--green);overflow-wrap:anywhere}
-#objectList{padding-left:20px;line-height:1.9;font-size:13px}
-.warning{color:#ffd08c}
-.hidden{display:none!important}
-footer{text-align:center;color:#747b84;font-size:11px;padding:20px}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Inter,Arial,sans-serif;
+}
+header {
+  padding:24px 18px;
+  background:linear-gradient(120deg,#292e34,#17191c);
+  border-bottom:3px solid var(--orange);
+}
+header h1 {
+  font:800 42px 'Barlow Condensed',sans-serif;
+  letter-spacing:2px;
+  margin:0;
+  color:var(--orange);
+}
+header p {
+  margin:0;
+  color:#ddd;
+  font-size:12px;
+  letter-spacing:3px;
+}
+main {
+  max-width:1000px;
+  margin:22px auto;
+  padding:0 14px;
+}
+.panel {
+  background:var(--panel);
+  border:1px solid #343a42;
+  border-radius:13px;
+  padding:17px;
+  margin-bottom:16px;
+}
+h2 {
+  font:700 23px 'Barlow Condensed',sans-serif;
+  margin:0 0 14px;
+  color:var(--orange);
+  letter-spacing:1px;
+}
+label {
+  display:block;
+  color:var(--muted);
+  font-size:12px;
+  margin:10px 0 6px;
+}
+input {
+  font:inherit;
+}
+input[type=password],input[type=text] {
+  width:100%;
+  padding:12px;
+  border:1px solid #48515b;
+  border-radius:8px;
+  background:#15181c;
+  color:white;
+}
+button {
+  border:0;
+  border-radius:8px;
+  padding:12px 16px;
+  font:700 13px Inter,sans-serif;
+  cursor:pointer;
+}
+.primary {
+  background:var(--orange);
+  color:#17191c;
+}
+.secondary {
+  background:#3a424b;
+  color:white;
+}
+button:disabled {
+  opacity:.45;
+  cursor:not-allowed;
+}
+.actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:9px;
+  margin-top:12px;
+}
+#camera {
+  width:100%;
+  max-height:65vh;
+  background:#08090a;
+  border-radius:9px;
+  display:none;
+}
+#workCanvas {
+  display:block;
+  width:100%;
+  height:auto;
+  border-radius:9px;
+  background:#111;
+  touch-action:manipulation;
+}
+.hint {
+  font-size:13px;
+  line-height:1.55;
+  color:var(--muted);
+}
+.status {
+  padding:12px;
+  border-radius:8px;
+  background:#171b20;
+  color:#ddd;
+  font-size:13px;
+  margin-top:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.result {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:10px;
+}
+.metric {
+  background:#171b20;
+  padding:14px;
+  border-radius:9px;
+}
+.metric small {
+  display:block;
+  color:var(--muted);
+  font-size:11px;
+  margin-bottom:7px;
+}
+.metric strong {
+  font-size:21px;
+  color:var(--green);
+  overflow-wrap:anywhere;
+}
+#objectList {
+  padding-left:20px;
+  line-height:1.9;
+  font-size:13px;
+}
+.warning {
+  color:#ffd08c;
+}
+.hidden {
+  display:none!important;
+}
+footer {
+  text-align:center;
+  color:#747b84;
+  font-size:11px;
+  padding:20px;
+}
+a {
+  color:#ff985f;
+}
 </style>
 </head>
+
 <body>
 
 <header>
@@ -53,66 +185,105 @@ footer{text-align:center;color:#747b84;font-size:11px;padding:20px}
 <main>
 
 <section class="panel">
-  <h2>01 · COLLEGAMENTO INTELLIGENZA ARTIFICIALE</h2>
-  <label for="apiKey">Chiave API Google Gemini</label>
-  <input id="apiKey" type="password" placeholder="Incolla qui la tua chiave API">
+  <h2>01 · INTELLIGENZA ARTIFICIALE GOOGLE</h2>
+
+  <label for="apiKey">Chiave API Gemini</label>
+  <input id="apiKey" type="password"
+         placeholder="Incolla qui la tua chiave API">
+
   <p class="hint">
-    La chiave viene utilizzata solo durante questa sessione e non viene
-    memorizzata dall'app. L'immagine viene inviata ai server Google per
-    il riconoscimento.
-    <br><a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:#ff985f">Crea una chiave API Google</a>
+    La chiave viene utilizzata per effettuare il riconoscimento
+    tramite Google Gemini.
+    <br>
+    <a href="https://aistudio.google.com/app/apikey"
+       target="_blank" rel="noopener">
+       Crea una chiave API Google
+    </a>
   </p>
+
   <label for="model">Modello Gemini</label>
-  <input id="model" value="gemini-3.8-flash">
+  <input id="model" type="text" value="gemini-3.8-flash">
 </section>
 
 <section class="panel">
   <h2>02 · ACQUISIZIONE FOTOGRAFIA</h2>
+
   <div class="actions">
     <button class="primary" id="startCamera">APRI FOTOCAMERA</button>
     <button class="secondary" id="takePhoto" disabled>SCATTA FOTO</button>
     <button class="secondary" id="stopCamera" disabled>CHIUDI FOTOCAMERA</button>
   </div>
+
   <video id="camera" autoplay playsinline></video>
+
   <label for="fileInput">Oppure carica una fotografia</label>
   <input id="fileInput" type="file" accept="image/*">
+
   <div id="canvasWrap" class="hidden" style="margin-top:14px">
     <canvas id="workCanvas"></canvas>
   </div>
+
   <div class="actions">
     <button class="secondary" id="reset">NUOVA FOTOGRAFIA</button>
   </div>
 </section>
 
 <section class="panel">
-  <h2>03 · CALIBRAZIONE FOGLIO A4</h2>
+  <h2>03 · CALIBRAZIONE CON FOGLIO A4</h2>
+
   <p class="hint">
-    Tocca sulla fotografia i quattro angoli del foglio A4, in questo ordine:
-    <b>alto sinistra, alto destra, basso destra, basso sinistra</b>.
-    La calibrazione serve a convertire i pixel in millimetri e a correggere
-    la prospettiva. Puoi ricominciare la selezione con il pulsante sottostante.
+    Seleziona i quattro angoli del foglio nell'ordine:
+    alto sinistra, alto destra, basso destra, basso sinistra.
+    Se il foglio è ruotato, segui comunque il suo perimetro
+    in senso orario partendo da un angolo.
+    L'app riconoscerà automaticamente il lato lungo e quello corto.
   </p>
+
   <div class="result">
-    <div class="metric"><small>ANGOLI SELEZIONATI</small><strong id="cornerCount">0 / 4</strong></div>
-    <div class="metric"><small>FORMATO</small><strong id="paperFormat">Non calibrato</strong></div>
+    <div class="metric">
+      <small>ANGOLI SELEZIONATI</small>
+      <strong id="cornerCount">0 / 4</strong>
+    </div>
+    <div class="metric">
+      <small>FORMATO</small>
+      <strong id="paperFormat">Non calibrato</strong>
+    </div>
   </div>
+
   <div class="actions">
-    <button class="secondary" id="resetCorners" disabled>RIPETI CALIBRAZIONE</button>
-    <button class="primary" id="analyze" disabled>RICONOSCI E CALCOLA</button>
+    <button class="secondary" id="resetCorners" disabled>
+      RIPETI CALIBRAZIONE
+    </button>
+    <button class="primary" id="analyze" disabled>
+      RICONOSCI E CALCOLA
+    </button>
   </div>
-  <div class="status" id="status">Carica una fotografia oppure apri la fotocamera.</div>
+
+  <div class="status" id="status">
+    Carica una fotografia oppure apri la fotocamera.
+  </div>
 </section>
 
 <section class="panel">
-  <h2>04 · RISULTATI</h2>
+  <h2>04 · RISULTATI DELLA MISURAZIONE</h2>
+
   <div class="result">
-    <div class="metric"><small>OGGETTI RICONOSCIUTI</small><strong id="objectCount">0</strong></div>
-    <div class="metric"><small>SUPERFICIE TOTALE</small><strong id="totalArea">0,0000 m²</strong></div>
+    <div class="metric">
+      <small>OGGETTI RICONOSCIUTI</small>
+      <strong id="objectCount">0</strong>
+    </div>
+    <div class="metric">
+      <small>SUPERFICIE TOTALE</small>
+      <strong id="totalArea">0,0000 m²</strong>
+    </div>
   </div>
+
   <ul id="objectList"></ul>
+
   <p class="hint warning">
-    La superficie calcolata è la proiezione bidimensionale degli oggetti
-    sul piano del pavimento, non la superficie tridimensionale completa.
+    La misura rappresenta la superficie proiettata sul pavimento,
+    non la superficie tridimensionale completa degli oggetti.
+    Gli oggetti devono essere appoggiati sullo stesso piano del foglio A4.
   </p>
 </section>
 
@@ -121,7 +292,10 @@ footer{text-align:center;color:#747b84;font-size:11px;padding:20px}
 <footer>RE_GRIP · RESTAURO PRESE</footer>
 
 <script>
+"use strict";
+
 const $ = id => document.getElementById(id);
+
 const video = $("camera");
 const canvas = $("workCanvas");
 const ctx = canvas.getContext("2d");
@@ -133,438 +307,850 @@ let objects = [];
 let homography = null;
 let analyzing = false;
 
+/* --------------------------------------------------
+   FUNZIONI GENERALI
+-------------------------------------------------- */
+
 function status(message) {
   $("status").textContent = message;
 }
 
-function formatNumber(n, digits=4) {
-  return Number(n).toLocaleString("it-IT", {
-    minimumFractionDigits:digits,
-    maximumFractionDigits:digits
+function formatNumber(value, digits = 4) {
+  return Number(value).toLocaleString("it-IT", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
   });
 }
 
-function setImage(source) {
-  originalImage = source;
-  canvas.width = source.naturalWidth || source.videoWidth;
-  canvas.height = source.naturalHeight || source.videoHeight;
-  ctx.drawImage(source,0,0,canvas.width,canvas.height);
-  $("canvasWrap").classList.remove("hidden");
-  corners = [];
+function clearResults() {
   objects = [];
-  homography = null;
-  $("cornerCount").textContent = "0 / 4";
-  $("paperFormat").textContent = "Non calibrato";
-  $("resetCorners").disabled = false;
-  $("analyze").disabled = true;
   $("objectCount").textContent = "0";
   $("totalArea").textContent = "0,0000 m²";
   $("objectList").innerHTML = "";
+}
+
+/* --------------------------------------------------
+   CARICAMENTO IMMAGINE
+-------------------------------------------------- */
+
+function setImage(source) {
+  originalImage = source;
+
+  canvas.width = source.naturalWidth || source.videoWidth;
+  canvas.height = source.naturalHeight || source.videoHeight;
+
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+
+  $("canvasWrap").classList.remove("hidden");
+
+  corners = [];
+  objects = [];
+  homography = null;
+
+  $("cornerCount").textContent = "0 / 4";
+  $("paperFormat").textContent = "Non calibrato";
+
+  $("resetCorners").disabled = false;
+  $("analyze").disabled = true;
+
+  clearResults();
+
   status("Fotografia caricata. Seleziona i quattro angoli del foglio A4.");
+
   drawCanvas();
+}
+
+/* --------------------------------------------------
+   DISEGNO FOTOGRAFIA E CONTORNI
+-------------------------------------------------- */
+
+function polygonCenter(points) {
+  return {
+    x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+    y: points.reduce((sum, p) => sum + p.y, 0) / points.length
+  };
 }
 
 function drawCanvas() {
   if (!originalImage) return;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(originalImage,0,0,canvas.width,canvas.height);
 
-  if (objects.length) {
-    objects.forEach((obj,i) => {
-      if (!obj.points || obj.points.length < 3) return;
-      ctx.beginPath();
-      obj.points.forEach((p,j) => {
-        if(j===0) ctx.moveTo(p.x,p.y);
-        else ctx.lineTo(p.x,p.y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = "rgba(255,118,43,0.22)";
-      ctx.strokeStyle = "#ff762b";
-      ctx.lineWidth = Math.max(2,canvas.width/500);
-      ctx.fill();
-      ctx.stroke();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(originalImage, 0, 0, canvas.width, canvas.height);
 
-      const center = polygonCenter(obj.points);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = `bold ${Math.max(16,canvas.width/45)}px Arial`;
-      ctx.fillText(String(i+1),center.x,center.y);
-    });
-  }
+  objects.forEach((obj, index) => {
+    if (!obj.points || obj.points.length < 3) return;
 
-  if(corners.length) {
-    ctx.strokeStyle="#42df9b";
-    ctx.fillStyle="#42df9b";
-    ctx.lineWidth=Math.max(2,canvas.width/400);
     ctx.beginPath();
-    corners.forEach((p,i)=>{
-      if(i===0) ctx.moveTo(p.x,p.y);
-      else ctx.lineTo(p.x,p.y);
+
+    obj.points.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
     });
-    if(corners.length===4) {
+
+    ctx.closePath();
+
+    ctx.fillStyle = "rgba(255,118,43,0.22)";
+    ctx.strokeStyle = "#ff762b";
+    ctx.lineWidth = Math.max(2, canvas.width / 500);
+
+    ctx.fill();
+    ctx.stroke();
+
+    const center = polygonCenter(obj.points);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `bold ${Math.max(16, canvas.width / 45)}px Arial`;
+    ctx.fillText(String(index + 1), center.x, center.y);
+  });
+
+  if (corners.length) {
+    ctx.strokeStyle = "#42df9b";
+    ctx.fillStyle = "#42df9b";
+    ctx.lineWidth = Math.max(2, canvas.width / 400);
+
+    ctx.beginPath();
+
+    corners.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+
+    if (corners.length === 4) {
       ctx.closePath();
-      ctx.fillStyle="rgba(66,223,155,.08)";
+      ctx.fillStyle = "rgba(66,223,155,0.08)";
       ctx.fill();
     }
+
     ctx.stroke();
-    corners.forEach((p,i)=>{
+
+    corners.forEach((p, i) => {
       ctx.beginPath();
-      ctx.arc(p.x,p.y,Math.max(7,canvas.width/100),0,Math.PI*2);
-      ctx.fillStyle="#42df9b";
+      ctx.arc(
+        p.x,
+        p.y,
+        Math.max(7, canvas.width / 100),
+        0,
+        Math.PI * 2
+      );
+
+      ctx.fillStyle = "#42df9b";
       ctx.fill();
-      ctx.fillStyle="#111";
-      ctx.font="bold 12px Arial";
-      ctx.fillText(String(i+1),p.x-4,p.y+4);
+
+      ctx.fillStyle = "#111";
+      ctx.font = "bold 12px Arial";
+      ctx.fillText(String(i + 1), p.x - 4, p.y + 4);
     });
   }
 }
 
-canvas.addEventListener("click", e=>{
-  if(!originalImage || corners.length>=4 || objects.length) return;
-  const r=canvas.getBoundingClientRect();
-  const x=(e.clientX-r.left)*canvas.width/r.width;
-  const y=(e.clientY-r.top)*canvas.height/r.height;
-  corners.push({x,y});
-  $("cornerCount").textContent=corners.length+" / 4";
+/* --------------------------------------------------
+   SELEZIONE ANGOLI FOGLIO A4
+-------------------------------------------------- */
+
+canvas.addEventListener("click", event => {
+  if (!originalImage || corners.length >= 4 || objects.length) return;
+
+  const rect = canvas.getBoundingClientRect();
+
+  const x = (event.clientX - rect.left) * canvas.width / rect.width;
+  const y = (event.clientY - rect.top) * canvas.height / rect.height;
+
+  corners.push({ x, y });
+
+  $("cornerCount").textContent = corners.length + " / 4";
+
   drawCanvas();
-  if(corners.length===4) {
+
+  if (corners.length === 4) {
     calibrate();
   } else {
-    status("Angolo "+corners.length+" selezionato. Seleziona il successivo.");
+    status(
+      "Angolo " + corners.length +
+      " selezionato. Seleziona il successivo."
+    );
   }
 });
 
-function distance(a,b) {
-  return Math.hypot(a.x-b.x,a.y-b.y);
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function solveLinear(A,b) {
-  const n=b.length;
-  A=A.map((row,i)=>[...row,b[i]]);
-  for(let i=0;i<n;i++){
-    let max=i;
-    for(let j=i+1;j<n;j++)
-      if(Math.abs(A[j][i])>Math.abs(A[max][i])) max=j;
-    [A[i],A[max]]=[A[max],A[i]];
-    if(Math.abs(A[i][i])<1e-10) throw new Error("Calibrazione non valida");
-    const d=A[i][i];
-    for(let k=i;k<=n;k++) A[i][k]/=d;
-    for(let j=0;j<n;j++){
-      if(j===i) continue;
-      const f=A[j][i];
-      for(let k=i;k<=n;k++) A[j][k]-=f*A[i][k];
+/* --------------------------------------------------
+   CALCOLO OMOGRAFIA
+-------------------------------------------------- */
+
+function solveLinear(A, b) {
+  const n = b.length;
+
+  A = A.map((row, i) => [...row, b[i]]);
+
+  for (let i = 0; i < n; i++) {
+    let max = i;
+
+    for (let j = i + 1; j < n; j++) {
+      if (Math.abs(A[j][i]) > Math.abs(A[max][i])) {
+        max = j;
+      }
+    }
+
+    [A[i], A[max]] = [A[max], A[i]];
+
+    if (Math.abs(A[i][i]) < 1e-10) {
+      throw new Error("Calibrazione non valida.");
+    }
+
+    const divisor = A[i][i];
+
+    for (let k = i; k <= n; k++) {
+      A[i][k] /= divisor;
+    }
+
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+
+      const factor = A[j][i];
+
+      for (let k = i; k <= n; k++) {
+        A[j][k] -= factor * A[i][k];
+      }
     }
   }
-  return A.map(row=>row[n]);
+
+  return A.map(row => row[n]);
 }
 
-function makeHomography(src,dst) {
-  const A=[], b=[];
-  for(let i=0;i<4;i++){
-    const {x,y}=src[i], {x:X,y:Y}=dst[i];
-    A.push([x,y,1,0,0,0,-X*x,-X*y]); b.push(X);
-    A.push([0,0,0,x,y,1,-Y*x,-Y*y]); b.push(Y);
+function makeHomography(source, destination) {
+  const A = [];
+  const b = [];
+
+  for (let i = 0; i < 4; i++) {
+    const x = source[i].x;
+    const y = source[i].y;
+
+    const X = destination[i].x;
+    const Y = destination[i].y;
+
+    A.push([x, y, 1, 0, 0, 0, -X*x, -X*y]);
+    b.push(X);
+
+    A.push([0, 0, 0, x, y, 1, -Y*x, -Y*y]);
+    b.push(Y);
   }
-  const h=solveLinear(A,b);
-  return [...h,1];
+
+  return [...solveLinear(A, b), 1];
 }
 
-function transformPoint(p,h) {
-  const den=h[6]*p.x+h[7]*p.y+h[8];
+function transformPoint(point, h) {
+  const denominator = h[6] * point.x + h[7] * point.y + h[8];
+
+  if (Math.abs(denominator) < 1e-10) {
+    throw new Error("Punto non trasformabile.");
+  }
+
   return {
-    x:(h[0]*p.x+h[1]*p.y+h[2])/den,
-    y:(h[3]*p.x+h[4]*p.y+h[5])/den
+    x: (h[0] * point.x + h[1] * point.y + h[2]) / denominator,
+    y: (h[3] * point.x + h[4] * point.y + h[5]) / denominator
   };
 }
 
 function calibrate() {
-  const horizontal=(distance(corners[0],corners[1])+distance(corners[3],corners[2]))/2;
-  const vertical=(distance(corners[0],corners[3])+distance(corners[1],corners[2]))/2;
-  const landscape=horizontal>vertical;
-  const w=landscape?297:210;
-  const h=landscape?210:297;
+  const horizontal = (
+    distance(corners[0], corners[1]) +
+    distance(corners[3], corners[2])
+  ) / 2;
+
+  const vertical = (
+    distance(corners[1], corners[2]) +
+    distance(corners[0], corners[3])
+  ) / 2;
+
+  const horizontalIsLong = horizontal >= vertical;
+
+  const width = horizontalIsLong ? 297 : 210;
+  const height = horizontalIsLong ? 210 : 297;
+
   try {
-    homography=makeHomography(corners,[
-      {x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}
+    homography = makeHomography(corners, [
+      { x: 0, y: 0 },
+      { x: width, y: 0 },
+      { x: width, y: height },
+      { x: 0, y: height }
     ]);
-    $("paperFormat").textContent=landscape?"A4 orizzontale":"A4 verticale";
-    $("analyze").disabled=false;
-    status("Foglio calibrato. Ora puoi avviare il riconoscimento degli oggetti.");
+
+    $("paperFormat").textContent =
+      horizontalIsLong ? "A4 orizzontale" : "A4 verticale";
+
+    $("analyze").disabled = false;
+
+    status(
+      "Foglio A4 calibrato correttamente. " +
+      "Ora puoi avviare il riconoscimento automatico."
+    );
+
     drawCanvas();
-  } catch(e) {
-    status("Non riesco a calibrare il foglio. Ripeti la selezione dei quattro angoli.");
-    corners=[];
-    $("cornerCount").textContent="0 / 4";
+
+  } catch (error) {
+    corners = [];
+    homography = null;
+
+    $("cornerCount").textContent = "0 / 4";
+    $("paperFormat").textContent = "Non calibrato";
+    $("analyze").disabled = true;
+
+    status("Errore di calibrazione. Ripeti la selezione degli angoli.");
+
     drawCanvas();
   }
 }
 
-function polygonCenter(points) {
-  return {
-    x:points.reduce((s,p)=>s+p.x,0)/points.length,
-    y:points.reduce((s,p)=>s+p.y,0)/points.length
-  };
-}
+/* --------------------------------------------------
+   GEOMETRIA
+-------------------------------------------------- */
 
-function insidePolygon(point,poly) {
-  let inside=false;
-  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
-    const a=poly[i],b=poly[j];
-    const intersect=((a.y>point.y)!==(b.y>point.y)) &&
-      (point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x);
-    if(intersect) inside=!inside;
+function insidePolygon(point, polygon) {
+  let inside = false;
+
+  for (let i = 0, j = polygon.length - 1;
+       i < polygon.length;
+       j = i++) {
+
+    const a = polygon[i];
+    const b = polygon[j];
+
+    const intersects =
+      ((a.y > point.y) !== (b.y > point.y)) &&
+      (point.x <
+        (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x);
+
+    if (intersects) inside = !inside;
   }
+
   return inside;
 }
 
 function polygonArea(points) {
-  let area=0;
-  for(let i=0;i<points.length;i++){
-    const j=(i+1)%points.length;
-    area+=points[i].x*points[j].y-points[j].x*points[i].y;
+  let area = 0;
+
+  for (let i = 0; i < points.length; i++) {
+    const j = (i + 1) % points.length;
+
+    area +=
+      points[i].x * points[j].y -
+      points[j].x * points[i].y;
   }
-  return Math.abs(area/2);
+
+  return Math.abs(area / 2);
 }
 
-function parseOutput(text) {
-  let clean=text.trim();
-  clean=clean.replace(/^```(?:json)?/i,"").replace(/```$/,"").trim();
-  const data=JSON.parse(clean);
-  if(!Array.isArray(data.boxes)) throw new Error("Risposta AI senza elenco oggetti.");
-  return data.boxes;
-}
+/* --------------------------------------------------
+   PREPARAZIONE IMMAGINE PER GEMINI
+-------------------------------------------------- */
 
 function imageToBase64() {
-  const c=document.createElement("canvas");
-  const max=1600;
-  const scale=Math.min(1,max/Math.max(canvas.width,canvas.height));
-  c.width=Math.round(canvas.width*scale);
-  c.height=Math.round(canvas.height*scale);
-  c.getContext("2d").drawImage(originalImage,0,0,c.width,c.height);
+  const temp = document.createElement("canvas");
+
+  const maxDimension = 1400;
+
+  const scale = Math.min(
+    1,
+    maxDimension / Math.max(canvas.width, canvas.height)
+  );
+
+  temp.width = Math.round(canvas.width * scale);
+  temp.height = Math.round(canvas.height * scale);
+
+  const tempCtx = temp.getContext("2d");
+
+  tempCtx.drawImage(
+    originalImage,
+    0,
+    0,
+    temp.width,
+    temp.height
+  );
+
   return {
-    data:c.toDataURL("image/jpeg",0.88).split(",")[1],
-    width:c.width,
-    height:c.height
+    data: temp.toDataURL("image/jpeg", 0.88).split(",")[1],
+    width: temp.width,
+    height: temp.height
   };
 }
 
+/* --------------------------------------------------
+   LETTURA RISPOSTA GEMINI
+-------------------------------------------------- */
+
+function parseOutput(text) {
+  let clean = text.trim();
+
+  clean = clean
+    .replace(/^```json/i, "")
+    .replace(/^```/i, "")
+    .replace(/```$/i, "")
+    .trim();
+
+  const start = clean.indexOf("{");
+  const end = clean.lastIndexOf("}");
+
+  if (start < 0 || end < 0) {
+    throw new Error("Gemini non ha restituito un JSON valido.");
+  }
+
+  const data = JSON.parse(clean.substring(start, end + 1));
+
+  if (!Array.isArray(data.objects)) {
+    throw new Error("La risposta non contiene l'elenco degli oggetti.");
+  }
+
+  return data.objects;
+}
+
+/* --------------------------------------------------
+   CHIAMATA GEMINI
+-------------------------------------------------- */
+
 async function recognize() {
-  if(analyzing || !originalImage || !homography) return;
-  const key=$("apiKey").value.trim();
-  if(!key) {
+  if (analyzing || !originalImage || !homography) return;
+
+  const key = $("apiKey").value.trim();
+
+  if (!key) {
     status("Inserisci prima la chiave API Google.");
     return;
   }
 
-  analyzing=true;
-  $("analyze").disabled=true;
-  status("Gemini sta analizzando la fotografia. Attendi...");
+  const model = $("model").value.trim().replace(/^models\//, "");
+
+  if (!model) {
+    status("Inserisci il nome del modello Gemini.");
+    return;
+  }
+
+  analyzing = true;
+  $("analyze").disabled = true;
+
+  clearResults();
+
+  status("Invio fotografia a Gemini. Attendi il riconoscimento...");
+
   try {
-    const img=imageToBase64();
-    const prompt=`
-Analyze this top-down photograph of objects lying on a floor.
-Identify and segment every distinct physical object visible in the scene,
-especially objects around the A4 paper reference sheet.
-Do not include the A4 paper, floor, floor patterns, shadows, printed markings,
-or background.
-Return one polygon contour for each separate object.
-Do not merge separate objects.
-Do not invent objects.
-Coordinates in each mask must be normalized from 0 to 1000 relative
-to the FULL image: [x,y].
-Return JSON with this exact structure:
-{"boxes":[{"box_2d":[ymin,xmin,ymax,xmax],
-"mask":[[x,y],[x,y],[x,y]],
-"label":"object description"}]}
-Use as many contour points as necessary to follow the actual outer edge.
+    const image = imageToBase64();
+
+    const prompt = `
+Analizza questa fotografia scattata dall'alto.
+
+Individua tutti gli oggetti fisici appoggiati sul pavimento
+che si trovano intorno al foglio A4.
+
+Il foglio A4 è il riferimento di calibrazione e NON deve
+essere considerato un oggetto.
+
+Escludi:
+- il foglio A4;
+- il pavimento;
+- le ombre;
+- le macchie;
+- le decorazioni e i disegni del pavimento.
+
+Ogni oggetto distinto deve essere restituito separatamente.
+Non unire oggetti che si toccano se è possibile distinguerli.
+
+Per ogni oggetto restituisci un poligono che segua il più
+fedelmente possibile il suo contorno esterno.
+
+Le coordinate devono essere numeri interi da 0 a 1000:
+- x indica la posizione orizzontale;
+- y indica la posizione verticale;
+- (0,0) è l'angolo superiore sinistro dell'intera immagine.
+
+I punti devono essere ordinati lungo il perimetro dell'oggetto.
+Non usare rettangoli se la forma dell'oggetto è irregolare.
+Usa un numero adeguato di punti per descrivere il contorno.
+Non inventare oggetti che non sono presenti.
+
+Se non ci sono oggetti, restituisci un array vuoto.
 `;
 
-    const schema={
-      type:"object",
-      properties:{
-        boxes:{
-          type:"array",
-          items:{
-            type:"object",
-            properties:{
-              box_2d:{type:"array",items:{type:"integer"}},
-              mask:{type:"array",items:{type:"array",items:{type:"integer"}}},
-              label:{type:"string"}
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        objects: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              name: {
+                type: "STRING",
+                description: "Breve descrizione dell'oggetto"
+              },
+              polygon: {
+                type: "ARRAY",
+                description: "Contorno dell'oggetto con coordinate x,y da 0 a 1000",
+                items: {
+                  type: "ARRAY",
+                  items: {
+                    type: "INTEGER"
+                  }
+                }
+              }
             },
-            required:["box_2d","mask","label"]
+            required: ["name", "polygon"]
           }
         }
       },
-      required:["boxes"]
+      required: ["objects"]
     };
 
-    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
-      method:"POST",
-      headers:{
-        "Content-Type":"application/json",
-        "x-goog-api-key":key
+    const endpoint =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent";
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key
       },
-      body:JSON.stringify({
-        model:$("model").value.trim() || "gemini-3.8-flash",
-        input:[
-          {type:"text",text:prompt},
-          {type:"image",mime_type:"image/jpeg",data:img.data}
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: prompt },
+              {
+                inline_data: {
+                  mime_type: "image/jpeg",
+                  data: image.data
+                }
+              }
+            ]
+          }
         ],
-        response_format:{
-          type:"text",
-          mime_type:"application/json",
-          schema:schema
-        },
-        generation_config:{thinking_level:"minimal"}
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: schema,
+          temperature: 0.1,
+          maxOutputTokens: 12000
+        }
       })
     });
 
-    const result=await response.json();
-    if(!response.ok) {
-      throw new Error(result.error?.message || "Errore nella richiesta a Google.");
+    let result;
+
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error(
+        "Google ha restituito una risposta non leggibile."
+      );
     }
 
-    const output=result.output_text ||
-      result.interaction?.output_text ||
-      result.steps?.flatMap(s=>s.content||[])
-        .filter(c=>c.type==="text").map(c=>c.text).join("");
+    if (!response.ok) {
+      const googleMessage =
+        result.error?.message ||
+        result.message ||
+        "Errore non specificato.";
 
-    if(!output) throw new Error("Gemini non ha restituito risultati leggibili.");
+      throw new Error(
+        "Errore Google HTTP " +
+        response.status +
+        ": " +
+        googleMessage
+      );
+    }
 
-    const boxes=parseOutput(output);
-    const scaleX=canvas.width/img.width;
-    const scaleY=canvas.height/img.height;
+    const candidate = result.candidates?.[0];
 
-    objects=[];
-    boxes.forEach(box=>{
-      if(!Array.isArray(box.mask) || box.mask.length<3) return;
-      const points=box.mask.map(p=>({
-        x:(Number(p[0])/1000)*img.width*scaleX,
-        y:(Number(p[1])/1000)*img.height*scaleY
-      })).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+    if (!candidate) {
+      throw new Error(
+        "Gemini non ha restituito candidati. " +
+        "Controlla la fotografia e riprova."
+      );
+    }
 
-      if(points.length<3) return;
-      const center=polygonCenter(points);
+    if (candidate.finishReason === "MAX_TOKENS") {
+      throw new Error(
+        "Risposta troppo lunga. Prova con una fotografia più semplice."
+      );
+    }
 
-      // Esclude il foglio A4: interessano gli oggetti intorno.
-      if(insidePolygon(center,corners)) return;
+    const output = candidate.content?.parts
+      ?.map(part => part.text || "")
+      .join("");
 
-      const metricPoints=points.map(p=>transformPoint(p,homography));
-      const areaMm2=polygonArea(metricPoints);
-      if(!Number.isFinite(areaMm2) || areaMm2<1) return;
+    if (!output) {
+      throw new Error(
+        "La risposta di Gemini è vuota o non contiene testo."
+      );
+    }
+
+    const detectedObjects = parseOutput(output);
+
+    const scaleX = canvas.width / image.width;
+    const scaleY = canvas.height / image.height;
+
+    objects = [];
+
+    detectedObjects.forEach(item => {
+      if (!Array.isArray(item.polygon) || item.polygon.length < 3) {
+        return;
+      }
+
+      const points = item.polygon.map(point => {
+        if (!Array.isArray(point) || point.length < 2) return null;
+
+        const x = Number(point[0]);
+        const y = Number(point[1]);
+
+        if (
+          !Number.isFinite(x) ||
+          !Number.isFinite(y) ||
+          x < 0 || x > 1000 ||
+          y < 0 || y > 1000
+        ) {
+          return null;
+        }
+
+        return {
+          x: (x / 1000) * image.width * scaleX,
+          y: (y / 1000) * image.height * scaleY
+        };
+      }).filter(Boolean);
+
+      if (points.length < 3) return;
+
+      const center = polygonCenter(points);
+
+      // Esclude il foglio A4.
+      if (insidePolygon(center, corners)) return;
+
+      let metricPoints;
+
+      try {
+        metricPoints = points.map(point =>
+          transformPoint(point, homography)
+        );
+      } catch {
+        return;
+      }
+
+      const areaMm2 = polygonArea(metricPoints);
+
+      if (!Number.isFinite(areaMm2) || areaMm2 < 1) return;
 
       objects.push({
-        label:box.label || "Oggetto",
-        points,
-        areaM2:areaMm2/1000000
+        name: item.name || "Oggetto",
+        points: points,
+        areaM2: areaMm2 / 1000000
       });
     });
 
-    objects.sort((a,b)=>b.areaM2-a.areaM2);
+    objects.sort((a, b) => b.areaM2 - a.areaM2);
+
     showResults();
     drawCanvas();
-    status("Analisi completata. Controlla visivamente i contorni riconosciuti.");
-  } catch(err) {
-    console.error(err);
-    status("Errore: "+err.message);
+
+    if (objects.length === 0) {
+      status(
+        "Analisi terminata, ma non sono stati individuati oggetti. " +
+        "Prova una fotografia più nitida e con maggiore contrasto."
+      );
+    } else {
+      status(
+        "Analisi completata. Oggetti individuati: " +
+        objects.length +
+        ". Controlla i contorni evidenziati."
+      );
+    }
+
+  } catch (error) {
+    console.error("Errore RE_GRIP:", error);
+
+    status("RICONOSCIMENTO NON RIUSCITO: " + error.message);
+
   } finally {
-    analyzing=false;
-    $("analyze").disabled=false;
+    analyzing = false;
+    $("analyze").disabled = false;
   }
 }
 
+/* --------------------------------------------------
+   RISULTATI
+-------------------------------------------------- */
+
 function showResults() {
-  $("objectCount").textContent=objects.length;
-  const total=objects.reduce((s,o)=>s+o.areaM2,0);
-  $("totalArea").textContent=formatNumber(total)+" m²";
-  $("objectList").innerHTML="";
-  objects.forEach((o,i)=>{
-    const li=document.createElement("li");
-    li.textContent=`Oggetto ${i+1} – ${o.label}: ${formatNumber(o.areaM2,6)} m²`;
+  $("objectCount").textContent = objects.length;
+
+  const total = objects.reduce(
+    (sum, object) => sum + object.areaM2,
+    0
+  );
+
+  $("totalArea").textContent = formatNumber(total) + " m²";
+
+  $("objectList").innerHTML = "";
+
+  objects.forEach((object, index) => {
+    const li = document.createElement("li");
+
+    li.textContent =
+      "Oggetto " + (index + 1) +
+      " – " + object.name +
+      ": " + formatNumber(object.areaM2, 6) +
+      " m²";
+
     $("objectList").appendChild(li);
   });
 }
 
-$("analyze").addEventListener("click",recognize);
+/* --------------------------------------------------
+   PULSANTI
+-------------------------------------------------- */
 
-$("resetCorners").addEventListener("click",()=>{
-  if(!originalImage) return;
-  corners=[];
-  objects=[];
-  homography=null;
-  $("cornerCount").textContent="0 / 4";
-  $("paperFormat").textContent="Non calibrato";
-  $("analyze").disabled=true;
-  $("objectCount").textContent="0";
-  $("totalArea").textContent="0,0000 m²";
-  $("objectList").innerHTML="";
+$("analyze").addEventListener("click", recognize);
+
+$("resetCorners").addEventListener("click", () => {
+  if (!originalImage) return;
+
+  corners = [];
+  homography = null;
+
+  clearResults();
+
+  $("cornerCount").textContent = "0 / 4";
+  $("paperFormat").textContent = "Non calibrato";
+  $("analyze").disabled = true;
+
   status("Seleziona nuovamente i quattro angoli del foglio A4.");
+
   drawCanvas();
 });
 
-$("fileInput").addEventListener("change",e=>{
-  const file=e.target.files[0];
-  if(!file) return;
-  const img=new Image();
-  img.onload=()=>setImage(img);
-  img.onerror=()=>status("Impossibile aprire questa immagine.");
-  img.src=URL.createObjectURL(file);
+$("fileInput").addEventListener("change", event => {
+  const file = event.target.files[0];
+
+  if (!file) return;
+
+  const image = new Image();
+
+  image.onload = () => {
+    setImage(image);
+    URL.revokeObjectURL(image.src);
+  };
+
+  image.onerror = () => {
+    status("Impossibile aprire questa immagine.");
+  };
+
+  image.src = URL.createObjectURL(file);
 });
 
-$("startCamera").addEventListener("click",async()=>{
+/* --------------------------------------------------
+   FOTOCAMERA
+-------------------------------------------------- */
+
+$("startCamera").addEventListener("click", async () => {
   try {
-    stream=await navigator.mediaDevices.getUserMedia({
-      video:{facingMode:{ideal:"environment"}},
-      audio:false
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error(
+        "Fotocamera non supportata. Apri l'app tramite HTTPS."
+      );
+    }
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: "environment" }
+      },
+      audio: false
     });
-    video.srcObject=stream;
-    video.style.display="block";
-    $("takePhoto").disabled=false;
-    $("stopCamera").disabled=false;
+
+    video.srcObject = stream;
+    video.style.display = "block";
+
+    await video.play();
+
+    $("takePhoto").disabled = false;
+    $("stopCamera").disabled = false;
+
     status("Fotocamera attiva. Inquadra gli oggetti e scatta.");
-  } catch(e) {
-    status("Fotocamera non disponibile. Controlla i permessi del browser.");
+
+  } catch (error) {
+    status(
+      "Fotocamera non disponibile: " + error.message
+    );
   }
 });
 
-$("takePhoto").addEventListener("click",()=>{
-  if(!stream) return;
-  const snap=document.createElement("canvas");
-  snap.width=video.videoWidth;
-  snap.height=video.videoHeight;
-  snap.getContext("2d").drawImage(video,0,0);
-  const img=new Image();
-  img.onload=()=>setImage(img);
-  img.src=snap.toDataURL("image/jpeg",0.94);
+$("takePhoto").addEventListener("click", () => {
+  if (!stream || !video.videoWidth) return;
+
+  const snapshot = document.createElement("canvas");
+
+  snapshot.width = video.videoWidth;
+  snapshot.height = video.videoHeight;
+
+  snapshot.getContext("2d").drawImage(
+    video,
+    0,
+    0,
+    snapshot.width,
+    snapshot.height
+  );
+
+  const image = new Image();
+
+  image.onload = () => {
+    setImage(image);
+    stopCamera();
+  };
+
+  image.src = snapshot.toDataURL("image/jpeg", 0.94);
 });
 
 function stopCamera() {
-  if(stream) stream.getTracks().forEach(t=>t.stop());
-  stream=null;
-  video.srcObject=null;
-  video.style.display="none";
-  $("takePhoto").disabled=true;
-  $("stopCamera").disabled=true;
-}
-$("stopCamera").addEventListener("click",stopCamera);
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+  }
 
-$("reset").addEventListener("click",()=>{
+  stream = null;
+  video.srcObject = null;
+  video.style.display = "none";
+
+  $("takePhoto").disabled = true;
+  $("stopCamera").disabled = true;
+}
+
+$("stopCamera").addEventListener("click", stopCamera);
+
+/* --------------------------------------------------
+   RESET COMPLETO
+-------------------------------------------------- */
+
+$("reset").addEventListener("click", () => {
   stopCamera();
-  originalImage=null;
-  corners=[];
-  objects=[];
-  homography=null;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  originalImage = null;
+  corners = [];
+  objects = [];
+  homography = null;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
   $("canvasWrap").classList.add("hidden");
-  $("fileInput").value="";
-  $("cornerCount").textContent="0 / 4";
-  $("paperFormat").textContent="Non calibrato";
-  $("analyze").disabled=true;
-  $("resetCorners").disabled=true;
-  $("objectCount").textContent="0";
-  $("totalArea").textContent="0,0000 m²";
-  $("objectList").innerHTML="";
+  $("fileInput").value = "";
+
+  $("cornerCount").textContent = "0 / 4";
+  $("paperFormat").textContent = "Non calibrato";
+
+  $("analyze").disabled = true;
+  $("resetCorners").disabled = true;
+
+  clearResults();
+
   status("Carica una fotografia oppure apri la fotocamera.");
 });
+
 </script>
 </body>
 </html>
