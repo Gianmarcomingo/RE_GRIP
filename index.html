@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="it">
 <head>
@@ -7,6 +6,7 @@
 <title>RE_GRIP - Restauro Prese</title>
 
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
 <script async src="https://docs.opencv.org/4.x/opencv.js"></script>
 
 <style>
@@ -17,35 +17,43 @@
   --text: #f5f5f5;
   --muted: #a6abb2;
 }
+
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: Inter, sans-serif;
 }
+
 header {
   background: #101214;
   border-bottom: 3px solid var(--orange);
   padding: 22px 16px;
   text-align: center;
 }
+
 header h1 {
   margin: 0;
   font: 800 38px "Barlow Condensed", sans-serif;
   letter-spacing: 2px;
 }
+
 header h1 span { color: var(--orange); }
+
 header p {
   margin: 5px 0 0;
   color: var(--muted);
   font-size: 12px;
   letter-spacing: 2px;
 }
+
 main {
   width: min(950px, 94%);
   margin: 24px auto 50px;
 }
+
 .panel {
   background: var(--panel);
   border: 1px solid #343a40;
@@ -53,11 +61,13 @@ main {
   padding: 18px;
   margin-bottom: 18px;
 }
+
 h2 {
   margin: 0 0 14px;
   font: 700 23px "Barlow Condensed", sans-serif;
   text-transform: uppercase;
 }
+
 button, .file-label {
   display: inline-block;
   background: var(--orange);
@@ -69,22 +79,27 @@ button, .file-label {
   cursor: pointer;
   text-align: center;
 }
+
 button:disabled {
   opacity: .4;
   cursor: not-allowed;
 }
+
 input[type=file] { display: none; }
+
 .actions {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
 }
+
 #status {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
   margin-top: 13px;
 }
+
 .preview {
   width: 100%;
   margin-top: 16px;
@@ -93,16 +108,19 @@ input[type=file] { display: none; }
   overflow: hidden;
   min-height: 80px;
 }
+
 canvas {
   display: block;
   width: 100%;
   height: auto;
 }
+
 .info {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
 }
+
 .result-row {
   display: flex;
   justify-content: space-between;
@@ -111,24 +129,29 @@ canvas {
   border-bottom: 1px solid #3a4046;
   font-size: 14px;
 }
+
 .result-row strong { color: var(--orange); }
+
 .total {
   margin-top: 16px;
   padding: 17px;
   background: #15181b;
   border-radius: 8px;
 }
+
 .total-line {
   display: flex;
   justify-content: space-between;
   margin: 8px 0;
   gap: 10px;
 }
+
 .total-price {
   color: var(--orange);
   font-size: 26px;
   font-weight: 800;
 }
+
 .small {
   font-size: 11px;
   color: var(--muted);
@@ -218,17 +241,35 @@ canvas {
 <script>
 "use strict";
 
+/* =====================================================
+   CONFIGURAZIONE
+===================================================== */
+
 const PRICE_PER_M2 = 100;
 const A4_AREA_CM2 = 623.7;
 
-// Parametri per il riconoscimento più tollerante
-const COLOR_THRESHOLD = 65;
-const MIN_OBJECT_AREA_RATIO = 0.00035;
-const MAX_OBJECT_AREA_RATIO = 0.85;
+// Dimensione minima degli oggetti rispetto al foglio A4.
+// Serve a scartare piccoli falsi rilevamenti.
+const MIN_OBJECT_A4_RATIO = 0.055;
 
-// Chiusura dei piccoli vuoti e delle interruzioni
-const CLOSE_KERNEL_SIZE = 17;
-const OPEN_KERNEL_SIZE = 5;
+// Dimensione massima ammessa rispetto all'immagine.
+const MAX_OBJECT_IMAGE_RATIO = 0.85;
+
+// Stima locale del fondo: attenua texture e variazioni
+// graduali di illuminazione.
+const BACKGROUND_BLUR_SIGMA = 35;
+
+// Differenze minime rispetto al fondo stimato.
+const THRESHOLD_L = 20;
+const THRESHOLD_A = 13;
+const THRESHOLD_B = 13;
+
+// Operazioni morfologiche contenute.
+const CLOSE_KERNEL_SIZE = 9;
+const OPEN_KERNEL_SIZE = 3;
+
+// Compattezza minima della sagoma.
+const MIN_SOLIDITY = 0.60;
 
 let cvReady = false;
 let workingImage = null;
@@ -243,7 +284,17 @@ function setStatus(message) {
   statusBox.textContent = message;
 }
 
-// Caricamento OpenCV
+function formatNumber(value, decimals) {
+  return value.toLocaleString("it-IT", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+}
+
+/* =====================================================
+   CARICAMENTO OPENCV
+===================================================== */
+
 function waitForOpenCV() {
   if (
     typeof cv !== "undefined" &&
@@ -252,11 +303,13 @@ function waitForOpenCV() {
     cv.matFromImageData
   ) {
     cvReady = true;
+
     setStatus(
       workingImage
         ? "Sistema pronto. Puoi avviare l'analisi."
         : "Sistema pronto. Carica una fotografia."
     );
+
     analyzeBtn.disabled = !workingImage;
     return;
   }
@@ -266,7 +319,10 @@ function waitForOpenCV() {
 
 waitForOpenCV();
 
-// Caricamento fotografia
+/* =====================================================
+   CARICAMENTO FOTOGRAFIA
+===================================================== */
+
 photoInput.addEventListener("change", event => {
   const file = event.target.files?.[0];
   if (!file) return;
@@ -279,7 +335,10 @@ photoInput.addEventListener("change", event => {
 
     const scale = Math.min(
       1,
-      maxDimension / Math.max(img.naturalWidth, img.naturalHeight)
+      maxDimension / Math.max(
+        img.naturalWidth,
+        img.naturalHeight
+      )
     );
 
     const width = Math.round(img.naturalWidth * scale);
@@ -296,8 +355,11 @@ photoInput.addEventListener("change", event => {
     document.getElementById("results").textContent =
       "Fotografia caricata. Premi ANALIZZA SUPERFICI.";
 
-    document.getElementById("totalArea").textContent = "0,0000 m²";
-    document.getElementById("totalPrice").textContent = "0,00 €";
+    document.getElementById("totalArea").textContent =
+      "0,0000 m²";
+
+    document.getElementById("totalPrice").textContent =
+      "0,00 €";
 
     analyzeBtn.disabled = !cvReady;
 
@@ -318,7 +380,10 @@ photoInput.addEventListener("change", event => {
   img.src = url;
 });
 
-// Riconoscimento automatico A4
+/* =====================================================
+   RICONOSCIMENTO FOGLIO A4
+===================================================== */
+
 function detectA4(src) {
   let gray = null;
   let blurred = null;
@@ -335,7 +400,14 @@ function detectA4(src) {
     hierarchy = new cv.Mat();
 
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+
+    cv.GaussianBlur(
+      gray,
+      blurred,
+      new cv.Size(5, 5),
+      0
+    );
+
     cv.Canny(blurred, edges, 45, 130);
 
     kernel = cv.getStructuringElement(
@@ -374,9 +446,14 @@ function detectA4(src) {
           approx.rows === 4 &&
           cv.isContourConvex(approx)
         ) {
-          const area = Math.abs(cv.contourArea(approx));
+          const area = Math.abs(
+            cv.contourArea(approx)
+          );
 
-          if (area > bestArea && area > src.rows * src.cols * 0.015) {
+          if (
+            area > bestArea &&
+            area > src.rows * src.cols * 0.015
+          ) {
             const points = [];
 
             for (let j = 0; j < 4; j++) {
@@ -392,13 +469,24 @@ function detectA4(src) {
               const a = points[j];
               const b = points[(j + 1) % 4];
 
-              sides.push(Math.hypot(b.x - a.x, b.y - a.y));
+              sides.push(
+                Math.hypot(
+                  b.x - a.x,
+                  b.y - a.y
+                )
+              );
             }
 
-            const sorted = sides.slice().sort((a, b) => a - b);
+            const sorted = sides.slice().sort(
+              (a, b) => a - b
+            );
 
-            const shortSide = (sorted[0] + sorted[1]) / 2;
-            const longSide = (sorted[2] + sorted[3]) / 2;
+            const shortSide =
+              (sorted[0] + sorted[1]) / 2;
+
+            const longSide =
+              (sorted[2] + sorted[3]) / 2;
+
             const ratio = longSide / shortSide;
 
             if (ratio > 1.18 && ratio < 1.72) {
@@ -425,158 +513,260 @@ function detectA4(src) {
   }
 }
 
-// Ordina gli angoli A4
+/* =====================================================
+   ORDINA GLI ANGOLI DEL FOGLIO
+===================================================== */
+
 function orderCorners(points) {
   const sums = points.map(p => p.x + p.y);
   const diffs = points.map(p => p.x - p.y);
 
-  const tl = points[sums.indexOf(Math.min(...sums))];
-  const br = points[sums.indexOf(Math.max(...sums))];
-  const tr = points[diffs.indexOf(Math.max(...diffs))];
-  const bl = points[diffs.indexOf(Math.min(...diffs))];
+  const tl = points[
+    sums.indexOf(Math.min(...sums))
+  ];
 
-  if (new Set([tl, tr, br, bl]).size !== 4) return null;
+  const br = points[
+    sums.indexOf(Math.max(...sums))
+  ];
+
+  const tr = points[
+    diffs.indexOf(Math.max(...diffs))
+  ];
+
+  const bl = points[
+    diffs.indexOf(Math.min(...diffs))
+  ];
+
+  if (new Set([tl, tr, br, bl]).size !== 4) {
+    return null;
+  }
 
   return [tl, tr, br, bl];
 }
 
-// Stima del colore medio del pavimento dai bordi
-function estimateFloorColor(src) {
-  const data = src.data;
-  const width = src.cols;
-  const height = src.rows;
+/* =====================================================
+   NUOVO RICONOSCIMENTO DELLE SAGOME
 
-  const samples = [[], [], []];
+   1. Converte la fotografia in LAB.
+   2. Crea una versione sfocata che rappresenta
+      il fondo e le sue variazioni graduali.
+   3. Confronta ogni zona con il fondo locale.
+   4. Esclude il foglio A4.
+   5. Pulisce la maschera senza grandi chiusure.
+===================================================== */
 
-  const marginX = Math.max(2, Math.floor(width * 0.04));
-  const marginY = Math.max(2, Math.floor(height * 0.04));
-  const step = Math.max(3, Math.floor(Math.min(width, height) / 180));
+function makeObjectMask(src, pageCorners, pagePixelArea) {
+  let lab = null;
+  let background = null;
+  let difference = null;
 
-  function addPixel(x, y) {
-    const index = (y * width + x) * 4;
+  let channels = null;
+  let maskL = null;
+  let maskA = null;
+  let maskB = null;
 
-    samples[0].push(data[index]);
-    samples[1].push(data[index + 1]);
-    samples[2].push(data[index + 2]);
-  }
+  let mask = null;
+  let exclusion = null;
+  let polygon = null;
 
-  for (let x = 0; x < width; x += step) {
-    for (let y = 0; y < marginY; y += step) addPixel(x, y);
-    for (let y = height - marginY; y < height; y += step) addPixel(x, y);
-  }
-
-  for (let y = marginY; y < height - marginY; y += step) {
-    for (let x = 0; x < marginX; x += step) addPixel(x, y);
-    for (let x = width - marginX; x < width; x += step) addPixel(x, y);
-  }
-
-  function median(values) {
-    if (!values.length) return 0;
-    values.sort((a, b) => a - b);
-    return values[Math.floor(values.length / 2)];
-  }
-
-  return [
-    median(samples[0]),
-    median(samples[1]),
-    median(samples[2])
-  ];
-}
-
-// Crea una maschera semplice basata sulla sagoma
-function makeObjectMask(src, pageCorners, floorColor) {
-  const width = src.cols;
-  const height = src.rows;
-
-  const mask = cv.Mat.zeros(height, width, cv.CV_8UC1);
+  let closeKernel = null;
+  let openKernel = null;
 
   try {
-    const data = src.data;
-    const maskData = mask.data;
+    const width = src.cols;
+    const height = src.rows;
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const index = (y * width + x) * 4;
+    lab = new cv.Mat();
+    background = new cv.Mat();
+    difference = new cv.Mat();
 
-        const dr = data[index] - floorColor[0];
-        const dg = data[index + 1] - floorColor[1];
-        const db = data[index + 2] - floorColor[2];
+    channels = new cv.MatVector();
 
-        const distance = Math.sqrt(
-          dr * dr + dg * dg + db * db
-        );
+    maskL = new cv.Mat();
+    maskA = new cv.Mat();
+    maskB = new cv.Mat();
 
-        if (distance > COLOR_THRESHOLD) {
-          maskData[y * width + x] = 255;
-        }
-      }
-    }
+    mask = cv.Mat.zeros(
+      height,
+      width,
+      cv.CV_8UC1
+    );
 
-    // Elimina il foglio A4 dalla maschera
+    exclusion = cv.Mat.zeros(
+      height,
+      width,
+      cv.CV_8UC1
+    );
+
+    // Conversione nello spazio colore LAB.
+    cv.cvtColor(src, lab, cv.COLOR_RGBA2Lab);
+
+    // Stima locale del fondo.
+    // La sfocatura elimina molti dettagli fini del pavimento.
+    cv.GaussianBlur(
+      lab,
+      background,
+      new cv.Size(0, 0),
+      BACKGROUND_BLUR_SIGMA,
+      BACKGROUND_BLUR_SIGMA,
+      cv.BORDER_REPLICATE
+    );
+
+    // Differenza tra immagine originale e fondo stimato.
+    cv.absdiff(lab, background, difference);
+
+    cv.split(difference, channels);
+
+    // Si controllano separatamente luminosità e colori.
+    cv.threshold(
+      channels.get(0),
+      maskL,
+      THRESHOLD_L,
+      255,
+      cv.THRESH_BINARY
+    );
+
+    cv.threshold(
+      channels.get(1),
+      maskA,
+      THRESHOLD_A,
+      255,
+      cv.THRESH_BINARY
+    );
+
+    cv.threshold(
+      channels.get(2),
+      maskB,
+      THRESHOLD_B,
+      255,
+      cv.THRESH_BINARY
+    );
+
+    cv.bitwise_or(maskL, maskA, mask);
+    cv.bitwise_or(mask, maskB, mask);
+
+    // Costruisce la maschera del foglio A4.
     const points = [];
-    pageCorners.forEach(p => points.push(p.x, p.y));
 
-    const polygon = cv.matFromArray(
-      4, 1, cv.CV_32SC2, points
+    pageCorners.forEach(p => {
+      points.push(p.x, p.y);
+    });
+
+    polygon = cv.matFromArray(
+      4,
+      1,
+      cv.CV_32SC2,
+      points
+    );
+
+    cv.fillConvexPoly(
+      exclusion,
+      polygon,
+      new cv.Scalar(255)
+    );
+
+    // Allarga leggermente la zona esclusa,
+    // per evitare che i bordi del foglio vengano rilevati.
+    const exclusionKernel = cv.getStructuringElement(
+      cv.MORPH_ELLIPSE,
+      new cv.Size(17, 17)
     );
 
     try {
-      cv.fillConvexPoly(
-        mask,
-        polygon,
-        new cv.Scalar(0)
+      cv.dilate(
+        exclusion,
+        exclusion,
+        exclusionKernel
       );
     } finally {
-      polygon.delete();
+      exclusionKernel.delete();
     }
 
-    // Chiude le interruzioni e unisce le parti vicine
-    const closeKernel = cv.getStructuringElement(
-      cv.MORPH_ELLIPSE,
-      new cv.Size(CLOSE_KERNEL_SIZE, CLOSE_KERNEL_SIZE)
+    mask.setTo(
+      new cv.Scalar(0),
+      exclusion
     );
 
-    // Elimina piccoli disturbi isolati
-    const openKernel = cv.getStructuringElement(
+    // Pulizia moderata delle sagome.
+    closeKernel = cv.getStructuringElement(
       cv.MORPH_ELLIPSE,
-      new cv.Size(OPEN_KERNEL_SIZE, OPEN_KERNEL_SIZE)
+      new cv.Size(
+        CLOSE_KERNEL_SIZE,
+        CLOSE_KERNEL_SIZE
+      )
     );
 
-    try {
-      cv.morphologyEx(
-        mask,
-        mask,
-        cv.MORPH_CLOSE,
-        closeKernel
-      );
+    openKernel = cv.getStructuringElement(
+      cv.MORPH_ELLIPSE,
+      new cv.Size(
+        OPEN_KERNEL_SIZE,
+        OPEN_KERNEL_SIZE
+      )
+    );
 
-      cv.morphologyEx(
-        mask,
-        mask,
-        cv.MORPH_OPEN,
-        openKernel
-      );
-    } finally {
-      closeKernel.delete();
-      openKernel.delete();
-    }
+    cv.morphologyEx(
+      mask,
+      mask,
+      cv.MORPH_CLOSE,
+      closeKernel
+    );
+
+    cv.morphologyEx(
+      mask,
+      mask,
+      cv.MORPH_OPEN,
+      openKernel
+    );
 
     return mask;
 
   } catch (error) {
-    mask.delete();
+    if (mask) mask.delete();
     throw error;
+
+  } finally {
+    if (lab) lab.delete();
+    if (background) background.delete();
+    if (difference) difference.delete();
+
+    if (channels) {
+      for (let i = 0; i < channels.size(); i++) {
+        const channel = channels.get(i);
+        channel.delete();
+      }
+      channels.delete();
+    }
+
+    if (maskL) maskL.delete();
+    if (maskA) maskA.delete();
+    if (maskB) maskB.delete();
+
+    if (exclusion) exclusion.delete();
+    if (polygon) polygon.delete();
+
+    if (closeKernel) closeKernel.delete();
+    if (openKernel) openKernel.delete();
   }
 }
 
-// Rileva le sagome complete
-function analyzeObjects(mask) {
+/* =====================================================
+   ANALISI DELLE SAGOME
+
+   Elimina:
+   - aree troppo piccole rispetto all'A4;
+   - aree sproporzionate;
+   - contorni poco compatti e frammentati.
+===================================================== */
+
+function analyzeObjects(mask, pagePixelArea) {
   const contours = new cv.MatVector();
   const hierarchy = new cv.Mat();
+
   const objects = [];
 
-  const minArea = mask.rows * mask.cols * MIN_OBJECT_AREA_RATIO;
-  const maxArea = mask.rows * mask.cols * MAX_OBJECT_AREA_RATIO;
+  const minArea = pagePixelArea * MIN_OBJECT_A4_RATIO;
+  const maxArea =
+    mask.rows * mask.cols * MAX_OBJECT_IMAGE_RATIO;
 
   try {
     cv.findContours(
@@ -591,34 +781,68 @@ function analyzeObjects(mask) {
       const contour = contours.get(i);
 
       try {
-        const area = Math.abs(cv.contourArea(contour));
+        const area = Math.abs(
+          cv.contourArea(contour)
+        );
 
-        if (area >= minArea && area <= maxArea) {
-          const cleanContour = new cv.Mat();
-
-          try {
-            // Semplifica la sagoma per evitare contorni troppo frastagliati
-            cv.approxPolyDP(
-              contour,
-              cleanContour,
-              Math.max(
-                2,
-                cv.arcLength(contour, true) * 0.006
-              ),
-              true
-            );
-
-            objects.push({
-              contour: cleanContour,
-              pixelArea: area,
-              bounds: cv.boundingRect(contour)
-            });
-
-          } catch (error) {
-            cleanContour.delete();
-            throw error;
-          }
+        if (area < minArea || area > maxArea) {
+          continue;
         }
+
+        // Calcolo della compattezza rispetto
+        // all'inviluppo convesso.
+        const hull = new cv.Mat();
+
+        let hullArea = 0;
+
+        try {
+          cv.convexHull(
+            contour,
+            hull,
+            false,
+            true
+          );
+
+          hullArea = Math.abs(
+            cv.contourArea(hull)
+          );
+        } finally {
+          hull.delete();
+        }
+
+        if (hullArea <= 0) continue;
+
+        const solidity = area / hullArea;
+
+        if (solidity < MIN_SOLIDITY) {
+          continue;
+        }
+
+        // Semplificazione del contorno.
+        const cleanContour = new cv.Mat();
+
+        try {
+          cv.approxPolyDP(
+            contour,
+            cleanContour,
+            Math.max(
+              2,
+              cv.arcLength(contour, true) * 0.008
+            ),
+            true
+          );
+
+          objects.push({
+            contour: cleanContour,
+            pixelArea: area,
+            bounds: cv.boundingRect(contour)
+          });
+
+        } catch (error) {
+          cleanContour.delete();
+          throw error;
+        }
+
       } finally {
         contour.delete();
       }
@@ -627,7 +851,10 @@ function analyzeObjects(mask) {
     return objects;
 
   } catch (error) {
-    objects.forEach(obj => obj.contour.delete());
+    objects.forEach(obj => {
+      obj.contour.delete();
+    });
+
     throw error;
 
   } finally {
@@ -636,17 +863,25 @@ function analyzeObjects(mask) {
   }
 }
 
-// Disegna contorni semplici e continui
+/* =====================================================
+   DISEGNO DEI CONTORNI
+===================================================== */
+
 function drawResults(src, pageCorners, objects) {
   const output = src.clone();
 
   try {
     const pagePoints = [];
 
-    pageCorners.forEach(p => pagePoints.push(p.x, p.y));
+    pageCorners.forEach(p => {
+      pagePoints.push(p.x, p.y);
+    });
 
     const page = cv.matFromArray(
-      4, 1, cv.CV_32SC2, pagePoints
+      4,
+      1,
+      cv.CV_32SC2,
+      pagePoints
     );
 
     const pageVector = new cv.MatVector();
@@ -661,6 +896,7 @@ function drawResults(src, pageCorners, objects) {
         new cv.Scalar(0, 220, 255, 255),
         3
       );
+
     } finally {
       pageVector.delete();
       page.delete();
@@ -679,6 +915,7 @@ function drawResults(src, pageCorners, objects) {
           new cv.Scalar(255, 110, 20, 255),
           3
         );
+
       } finally {
         vector.delete();
       }
@@ -713,22 +950,16 @@ function drawResults(src, pageCorners, objects) {
   }
 }
 
-function formatNumber(value, decimals) {
-  return value.toLocaleString("it-IT", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals
-  });
-}
+/* =====================================================
+   AVVIO ANALISI
+===================================================== */
 
-// Avvio analisi
 analyzeBtn.addEventListener("click", () => {
   if (!cvReady || !workingImage) return;
 
   analyzeBtn.disabled = true;
 
-  setStatus(
-    "Analisi delle sagome in corso..."
-  );
+  setStatus("Analisi delle sagome in corso...");
 
   setTimeout(() => {
     let src = null;
@@ -739,7 +970,7 @@ analyzeBtn.addEventListener("click", () => {
     try {
       src = cv.matFromImageData(workingImage);
 
-      // Trova il foglio A4
+      // 1. Individuazione automatica del foglio A4.
       const detectedCorners = detectA4(src);
 
       if (!detectedCorners) {
@@ -748,7 +979,9 @@ analyzeBtn.addEventListener("click", () => {
         );
       }
 
-      const pageCorners = orderCorners(detectedCorners);
+      const pageCorners = orderCorners(
+        detectedCorners
+      );
 
       if (!pageCorners) {
         throw new Error(
@@ -756,7 +989,7 @@ analyzeBtn.addEventListener("click", () => {
         );
       }
 
-      // Calcola la scala di misurazione
+      // 2. Calibrazione della superficie.
       const pagePoints = [];
 
       pageCorners.forEach(p => {
@@ -764,42 +997,54 @@ analyzeBtn.addEventListener("click", () => {
       });
 
       pageMat = cv.matFromArray(
-        4, 1, cv.CV_32SC2, pagePoints
+        4,
+        1,
+        cv.CV_32SC2,
+        pagePoints
       );
 
       const pageArea = Math.abs(
         cv.contourArea(pageMat)
       );
 
-      if (!Number.isFinite(pageArea) || pageArea <= 0) {
-        throw new Error("Calibrazione A4 non valida.");
-      }
-
-      const cm2PerPixel = A4_AREA_CM2 / pageArea;
-
-      // Stima pavimento e sagome
-      const floorColor = estimateFloorColor(src);
-
-      mask = makeObjectMask(
-        src,
-        pageCorners,
-        floorColor
-      );
-
-      objects = analyzeObjects(mask);
-
-      if (!objects.length) {
+      if (
+        !Number.isFinite(pageArea) ||
+        pageArea <= 0
+      ) {
         throw new Error(
-          "Nessun oggetto riconosciuto. Prova con oggetti ben distinguibili dal pavimento."
+          "Calibrazione A4 non valida."
         );
       }
 
-      // Calcolo superfici
+      const cm2PerPixel =
+        A4_AREA_CM2 / pageArea;
+
+      // 3. Nuovo riconoscimento delle sagome.
+      mask = makeObjectMask(
+        src,
+        pageCorners,
+        pageArea
+      );
+
+      // 4. Selezione delle sagome reali.
+      objects = analyzeObjects(
+        mask,
+        pageArea
+      );
+
+      if (!objects.length) {
+        throw new Error(
+          "Nessun oggetto riconosciuto. Verifica che gli oggetti siano ben distinguibili dal pavimento."
+        );
+      }
+
+      // 5. Calcolo delle superfici.
       let totalCm2 = 0;
       const results = [];
 
       objects.forEach((obj, index) => {
-        const areaCm2 = obj.pixelArea * cm2PerPixel;
+        const areaCm2 =
+          obj.pixelArea * cm2PerPixel;
 
         totalCm2 += areaCm2;
 
@@ -809,12 +1054,17 @@ analyzeBtn.addEventListener("click", () => {
         });
       });
 
-      // Disegno dei risultati
-      drawResults(src, pageCorners, objects);
+      // 6. Disegno dei contorni sulla fotografia.
+      drawResults(
+        src,
+        pageCorners,
+        objects
+      );
 
-      // Preventivo
+      // 7. Calcolo del preventivo.
       const totalM2 = totalCm2 / 10000;
-      const totalPrice = totalM2 * PRICE_PER_M2;
+      const totalPrice =
+        totalM2 * PRICE_PER_M2;
 
       let html = "";
 
@@ -822,7 +1072,9 @@ analyzeBtn.addEventListener("click", () => {
         html += `
           <div class="result-row">
             <span>Oggetto ${item.number}</span>
-            <strong>${formatNumber(item.areaCm2, 1)} cm²</strong>
+            <strong>
+              ${formatNumber(item.areaCm2, 1)} cm²
+            </strong>
           </div>
         `;
       });
@@ -834,7 +1086,8 @@ analyzeBtn.addEventListener("click", () => {
         </div>
       `;
 
-      document.getElementById("results").innerHTML = html;
+      document.getElementById("results").innerHTML =
+        html;
 
       document.getElementById("totalArea").textContent =
         formatNumber(totalM2, 4) + " m²";
@@ -852,22 +1105,28 @@ analyzeBtn.addEventListener("click", () => {
       console.error(error);
 
       setStatus(
-        error.message || "Errore durante l'analisi."
+        error.message ||
+        "Errore durante l'analisi."
       );
 
     } finally {
       objects.forEach(obj => {
-        if (obj.contour) obj.contour.delete();
+        if (obj.contour) {
+          obj.contour.delete();
+        }
       });
 
       if (pageMat) pageMat.delete();
       if (mask) mask.delete();
       if (src) src.delete();
 
-      analyzeBtn.disabled = !cvReady || !workingImage;
+      analyzeBtn.disabled =
+        !cvReady || !workingImage;
     }
+
   }, 100);
 });
+
 </script>
 
 </body>
