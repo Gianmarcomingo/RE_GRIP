@@ -1,19 +1,805 @@
 
 <!DOCTYPE html>
 <html lang="it">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      name="description"
-      content="RE_GRIP - Restauro e ritexturizzazione prese da arrampicata."
-    />
-    <meta name="theme-color" content="#17191c" />
-    <title>RE_GRIP | Restauro prese</title>
-  </head>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#17191c">
+<title>RE_GRIP | Restauro prese</title>
 
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<script async src="https://docs.opencv.org/4.x/opencv.js"></script>
+
+<style>
+:root {
+  --bg: #17191c;
+  --panel: #22252a;
+  --panel2: #2b2f35;
+  --orange: #ff7518;
+  --white: #f5f5f5;
+  --muted: #a7abb2;
+  --green: #39d98a;
+  --red: #ff5555;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--white);
+  font-family: Inter, sans-serif;
+}
+
+header {
+  min-height: 210px;
+  padding: 32px 22px;
+  background:
+    linear-gradient(110deg, rgba(10,12,15,.96), rgba(10,12,15,.52)),
+    radial-gradient(circle at 75% 40%, #ff7518 0 5%, transparent 6%),
+    radial-gradient(circle at 85% 70%, #19a7e0 0 5%, transparent 6%),
+    radial-gradient(circle at 65% 80%, #45c46b 0 5%, transparent 6%),
+    linear-gradient(135deg,#3b4149,#17191c);
+  border-bottom: 4px solid var(--orange);
+}
+
+.header-inner, main {
+  max-width: 1100px;
+  margin: auto;
+}
+
+.logo {
+  font: 800 58px/1 "Barlow Condensed", sans-serif;
+  letter-spacing: 2px;
+}
+
+.logo span { color: var(--orange); }
+
+.subtitle {
+  margin-top: 8px;
+  font-size: 15px;
+  letter-spacing: 4px;
+  font-weight: 700;
+}
+
+header p {
+  color: #d3d5d8;
+  font-size: 13px;
+  max-width: 450px;
+  line-height: 1.6;
+}
+
+main { padding: 24px 16px 60px; }
+
+h2 {
+  font: 700 27px "Barlow Condensed", sans-serif;
+  text-transform: uppercase;
+  margin: 0 0 15px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid #383d44;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 18px;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+}
+
+button, .file-label {
+  border: 0;
+  border-radius: 7px;
+  padding: 12px 17px;
+  background: var(--orange);
+  color: #17191c;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: Inter, sans-serif;
+}
+
+button.secondary, .file-label.secondary {
+  background: var(--panel2);
+  color: white;
+  border: 1px solid #50565f;
+}
+
+button.danger { background: #8d3030; color: white; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+
+input[type=file] { display: none; }
+
+#camera {
+  display: none;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  background: #000;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.canvas-wrap {
+  width: 100%;
+  overflow: auto;
+  background: #101113;
+  border-radius: 8px;
+  text-align: center;
+}
+
+canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+  cursor: crosshair;
+}
+
+.help {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.status {
+  padding: 12px;
+  background: #30353c;
+  border-radius: 7px;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.field label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field input {
+  width: 100%;
+  padding: 12px;
+  border-radius: 7px;
+  background: #15171a;
+  color: white;
+  border: 1px solid #50565f;
+  font-size: 15px;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(150px,1fr));
+  gap: 12px;
+}
+
+.result {
+  padding: 17px;
+  background: var(--panel2);
+  border-radius: 9px;
+}
+
+.result small {
+  color: var(--muted);
+  display: block;
+  margin-bottom: 9px;
+  font-size: 11px;
+}
+
+.result strong {
+  font: 700 25px "Barlow Condensed", sans-serif;
+  color: var(--orange);
+}
+
+.total {
+  border: 1px solid var(--orange);
+}
+
+.total strong { color: var(--green); }
+
+footer {
+  color: var(--muted);
+  text-align: center;
+  font-size: 11px;
+  padding: 20px;
+}
+
+@media(max-width:600px) {
+  .logo { font-size: 46px; }
+  .panel { padding: 14px; }
+  button, .file-label { flex: 1; text-align: center; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="logo">RE<span>_</span>GRIP</div>
+    <div class="subtitle">RESTAURO PRESE</div>
+    <p>Analizza, misura e calcola la superficie delle prese da arrampicata da restaurare.</p>
+  </div>
+</header>
+
+<main>
+
+<section class="panel">
+  <h2>01 — Acquisizione immagine</h2>
+
+  <div class="actions">
+    <button onclick="startCamera()">APRI FOTOCAMERA</button>
+    <label class="file-label secondary" for="upload">CARICA FOTO</label>
+    <input id="upload" type="file" accept="image/*">
+    <button class="secondary" onclick="stopCamera()">CHIUDI CAMERA</button>
+  </div>
+
+  <video id="camera" autoplay playsinline></video>
+
+  <div class="actions">
+    <button onclick="capturePhoto()">SCATTA FOTO</button>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="canvas" width="900" height="600"></canvas>
+  </div>
+
+  <div class="status" id="status">
+    Carica una fotografia oppure utilizza la fotocamera per iniziare.
+  </div>
+</section>
+
+<section class="panel">
+  <h2>02 — Riferimento dimensionale</h2>
+
+  <p class="help">
+    Posiziona una moneta da 1 euro nella stessa zona delle prese,
+    sullo stesso piano. Il diametro reale della moneta è 23,25 mm.
+    Il programma proverà a individuarla automaticamente.
+  </p>
+
+  <div class="field">
+    <label>Diametro reale della moneta (mm)</label>
+    <input id="coinReal" type="number" value="23.25" step="0.01">
+  </div>
+
+  <div class="field">
+    <label>Diametro della moneta nell'immagine (pixel) — se necessario, inseriscilo manualmente</label>
+    <input id="coinPixels" type="number" min="1" step="0.1" placeholder="Rilevamento automatico">
+  </div>
+
+  <div class="actions">
+    <button onclick="detectCoin()">CERCA MONETA</button>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>03 — Riconoscimento delle prese</h2>
+
+  <p class="help">
+    Il riconoscimento automatico individua contorni e zone colorate
+    nell'immagine. I risultati possono comprendere falsi positivi:
+    controlla sempre le aree evidenziate.
+  </p>
+
+  <div class="actions">
+    <button onclick="autoDetect()">RICONOSCI AREE</button>
+    <button class="secondary" onclick="setDrawMode()">DISEGNA AREA</button>
+    <button class="danger" onclick="clearAreas()">CANCELLA AREE</button>
+  </div>
+
+  <div class="status" id="areaStatus">
+    Nessuna area ancora individuata.
+  </div>
+
+  <p class="help">
+    Per disegnare una presa: seleziona DISEGNA AREA, clicca sui punti
+    del contorno della presa e fai doppio clic per chiudere il poligono.
+    Per eliminare un'area, clicca al suo interno quando non sei in
+    modalità disegno.
+  </p>
+</section>
+
+<section class="panel">
+  <h2>04 — Calcolo del preventivo</h2>
+
+  <div class="field">
+    <label>Prezzo del restauro al metro quadrato (€)</label>
+    <input id="price" type="number" value="100" min="0" step="1">
+  </div>
+
+  <div class="results">
+    <div class="result">
+      <small>Superficie rilevata</small>
+      <strong id="rawArea">0 cm²</strong>
+    </div>
+
+    <div class="result">
+      <small>Superficie con maggiorazione 15%</small>
+      <strong id="finalArea">0 cm²</strong>
+    </div>
+
+    <div class="result total">
+      <small>PREVENTIVO TOTALE</small>
+      <strong id="totalPrice">0,00 €</strong>
+    </div>
+  </div>
+
+  <div class="actions" style="margin-top:18px">
+    <button onclick="calculate()">CALCOLA PREVENTIVO</button>
+    <button class="secondary" onclick="window.print()">STAMPA</button>
+  </div>
+
+  <p class="help">
+    Formula: superficie delle prese × 1,15 × prezzo al m².
+    La maggiorazione del 15% è un fattore commerciale di stima,
+    non una misurazione geometrica tridimensionale.
+  </p>
+</section>
+
+</main>
+
+<footer>
+  RE_GRIP — RESTAURO PRESE · Strumento di stima delle superfici
+</footer>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const video = document.getElementById("camera");
+
+let image = null;
+let stream = null;
+let areas = [];
+let drawing = false;
+let currentPolygon = [];
+let drawMode = false;
+let scale = null;
+let coinCircle = null;
+
+function status(message) {
+  document.getElementById("status").textContent = message;
+}
+
+function areaStatus(message) {
+  document.getElementById("areaStatus").textContent = message;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (image) {
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.fillStyle = "#202328";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#a7abb2";
+    ctx.font = "18px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("CARICA UNA FOTOGRAFIA", canvas.width / 2, canvas.height / 2);
+  }
+
+  areas.forEach((polygon, index) => {
+    if (!polygon.length) return;
+
+    ctx.beginPath();
+    ctx.moveTo(polygon[0].x, polygon[0].y);
+
+    polygon.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.closePath();
+
+    ctx.fillStyle = "rgba(57,217,138,0.28)";
+    ctx.fill();
+    ctx.strokeStyle = "#39d98a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const center = polygon.reduce(
+      (acc, p) => ({x: acc.x + p.x / polygon.length,
+                    y: acc.y + p.y / polygon.length}),
+      {x: 0, y: 0}
+    );
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px Arial";
+    ctx.fillText(String(index + 1), center.x, center.y);
+  });
+
+  if (currentPolygon.length) {
+    ctx.beginPath();
+    ctx.moveTo(currentPolygon[0].x, currentPolygon[0].y);
+    currentPolygon.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.strokeStyle = "#ff7518";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  if (coinCircle) {
+    ctx.beginPath();
+    ctx.arc(coinCircle.x, coinCircle.y, coinCircle.r, 0, Math.PI * 2);
+    ctx.strokeStyle = "#ffcc00";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+}
+
+function loadImage(source) {
+  const img = new Image();
+
+  img.onload = () => {
+    const ratio = Math.min(1200 / img.width, 900 / img.height, 1);
+    canvas.width = Math.round(img.width * ratio);
+    canvas.height = Math.round(img.height * ratio);
+
+    image = img;
+    areas = [];
+    currentPolygon = [];
+    coinCircle = null;
+    scale = null;
+
+    document.getElementById("coinPixels").value = "";
+    draw();
+    status("Fotografia caricata. Ora cerca la moneta da 1 euro.");
+    areaStatus("Nessuna area ancora individuata.");
+    calculate();
+  };
+
+  img.src = source;
+}
+
+document.getElementById("upload").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  loadImage(URL.createObjectURL(file));
+});
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment" },
+      audio: false
+    });
+
+    video.srcObject = stream;
+    video.style.display = "block";
+    status("Fotocamera attiva. Inquadra prese e moneta.");
+  } catch (error) {
+    status("Impossibile accedere alla fotocamera. Controlla i permessi del browser.");
+  }
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+
+  video.style.display = "none";
+}
+
+function capturePhoto() {
+  if (!stream) {
+    status("Prima apri la fotocamera.");
+    return;
+  }
+
+  const temp = document.createElement("canvas");
+  temp.width = video.videoWidth;
+  temp.height = video.videoHeight;
+
+  temp.getContext("2d").drawImage(video, 0, 0);
+  loadImage(temp.toDataURL("image/jpeg", 0.95));
+  stopCamera();
+}
+
+function opencvReady() {
+  return typeof cv !== "undefined" && cv.Mat;
+}
+
+function detectCoin() {
+  if (!image) {
+    status("Carica prima una fotografia.");
+    return;
+  }
+
+  if (!opencvReady()) {
+    status("OpenCV si sta caricando. Riprova tra qualche secondo.");
+    return;
+  }
+
+  try {
+    const src = cv.imread(canvas);
+    const gray = new cv.Mat();
+    const blurred = new cv.Mat();
+    const circles = new cv.Mat();
+
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(gray, blurred, new cv.Size(9, 9), 2, 2);
+
+    cv.HoughCircles(
+      blurred,
+      circles,
+      cv.HOUGH_GRADIENT,
+      1.2,
+      30,
+      100,
+      30,
+      8,
+      Math.round(Math.min(canvas.width, canvas.height) / 5)
+    );
+
+    if (circles.cols > 0) {
+      const x = circles.data32F[0];
+      const y = circles.data32F[1];
+      const r = circles.data32F[2];
+
+      coinCircle = {x, y, r};
+      document.getElementById("coinPixels").value = (r * 2).toFixed(1);
+      scale = (r * 2) / 23.25;
+
+      status("Possibile moneta individuata. Verifica che il cerchio giallo coincida con il bordo della moneta.");
+    } else {
+      status("Moneta non individuata automaticamente. Inserisci manualmente il diametro in pixel.");
+    }
+
+    src.delete();
+    gray.delete();
+    blurred.delete();
+    circles.delete();
+
+    draw();
+    calculate();
+
+  } catch (error) {
+    status("Errore durante il riconoscimento della moneta.");
+  }
+}
+
+function getScale() {
+  const real = Number(document.getElementById("coinReal").value);
+  const pixels = Number(document.getElementById("coinPixels").value);
+
+  if (real > 0 && pixels > 0) {
+    scale = pixels / real;
+    return scale;
+  }
+
+  return null;
+}
+
+function autoDetect() {
+  if (!image) {
+    status("Carica prima una fotografia.");
+    return;
+  }
+
+  if (!opencvReady()) {
+    status("OpenCV si sta caricando. Riprova tra qualche secondo.");
+    return;
+  }
+
+  try {
+    const src = cv.imread(canvas);
+    const hsv = new cv.Mat();
+    const mask = new cv.Mat();
+    const kernel = cv.Mat.ones(5, 5, cv.CV_8U);
+    const contours = new cv.MatVector();
+    const hierarchy = new cv.Mat();
+
+    cv.cvtColor(src, hsv, cv.COLOR_RGBA2RGB);
+    cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+
+    // Evidenzia zone con saturazione cromatica significativa.
+    // È un filtro preliminare, non un modello AI.
+    cv.inRange(
+      hsv,
+      new cv.Scalar(0, 65, 35, 0),
+      new cv.Scalar(180, 255, 255, 0),
+      mask
+    );
+
+    cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, kernel);
+    cv.findContours(
+      mask,
+      contours,
+      hierarchy,
+      cv.RETR_EXTERNAL,
+      cv.CHAIN_APPROX_SIMPLE
+    );
+
+    areas = [];
+
+    for (let i = 0; i < contours.size(); i++) {
+      const contour = contours.get(i);
+      const area = cv.contourArea(contour);
+
+      if (area < 150) {
+        contour.delete();
+        continue;
+      }
+
+      const perimeter = cv.arcLength(contour, true);
+      const approx = new cv.Mat();
+
+      cv.approxPolyDP(contour, approx, 0.012 * perimeter, true);
+
+      const points = [];
+
+      for (let j = 0; j < approx.rows; j++) {
+        points.push({
+          x: approx.data32S[j * 2],
+          y: approx.data32S[j * 2 + 1]
+        });
+      }
+
+      if (points.length >= 3) {
+        areas.push(points);
+      }
+
+      contour.delete();
+      approx.delete();
+    }
+
+    src.delete();
+    hsv.delete();
+    mask.delete();
+    kernel.delete();
+    contours.delete();
+    hierarchy.delete();
+
+    draw();
+    areaStatus("Individuate " + areas.length + " aree candidate. Controllale e correggile manualmente.");
+
+    status("Rilevamento completato. Le aree verdi sono candidate e non sono necessariamente tutte prese.");
+    calculate();
+
+  } catch (error) {
+    status("Errore durante l'analisi dell'immagine.");
+  }
+}
+
+function setDrawMode() {
+  drawMode = true;
+  drawing = false;
+  currentPolygon = [];
+  status("Modalità disegno attiva: clicca sui punti del contorno e fai doppio clic per chiudere.");
+}
+
+function canvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: (event.clientX - rect.left) * canvas.width / rect.width,
+    y: (event.clientY - rect.top) * canvas.height / rect.height
+  };
+}
+
+function pointInPolygon(point, polygon) {
+  let inside = false;
+
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i];
+    const b = polygon[j];
+
+    const intersect =
+      ((a.y > point.y) !== (b.y > point.y)) &&
+      (point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x);
+
+    if (intersect) inside = !inside;
+  }
+
+  return inside;
+}
+
+canvas.addEventListener("click", event => {
+  const point = canvasPoint(event);
+
+  if (drawMode) {
+    currentPolygon.push(point);
+    draw();
+    return;
+  }
+
+  for (let i = areas.length - 1; i >= 0; i--) {
+    if (pointInPolygon(point, areas[i])) {
+      areas.splice(i, 1);
+      draw();
+      areaStatus("Area rimossa. Aree rimanenti: " + areas.length);
+      calculate();
+      return;
+    }
+  }
+});
+
+canvas.addEventListener("dblclick", event => {
+  if (!drawMode) return;
+
+  event.preventDefault();
+
+  if (currentPolygon.length >= 3) {
+    areas.push([...currentPolygon]);
+    areaStatus("Area aggiunta. Totale aree: " + areas.length);
+  }
+
+  currentPolygon = [];
+  drawMode = false;
+  draw();
+  calculate();
+});
+
+function clearAreas() {
+  areas = [];
+  currentPolygon = [];
+  drawMode = false;
+  draw();
+  areaStatus("Tutte le aree sono state cancellate.");
+  calculate();
+}
+
+function polygonArea(poly) {
+  let sum = 0;
+
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+
+  return Math.abs(sum) / 2;
+}
+
+function calculate() {
+  const pxPerMm = getScale();
+
+  if (!pxPerMm || pxPerMm <= 0) {
+    document.getElementById("rawArea").textContent = "—";
+    document.getElementById("finalArea").textContent = "—";
+    document.getElementById("totalPrice").textContent = "—";
+    return;
+  }
+
+  const pixels = areas.reduce((sum, poly) => sum + polygonArea(poly), 0);
+
+  // Conversione pixel quadrati in centimetri quadrati.
+  const rawCm2 = pixels / (pxPerMm * pxPerMm) / 100;
+  const finalCm2 = rawCm2 * 1.15;
+
+  const pricePerM2 = Number(document.getElementById("price").value) || 0;
+  const price = (finalCm2 / 10000) * pricePerM2;
+
+  document.getElementById("rawArea").textContent =
+    rawCm2.toFixed(2) + " cm²";
+
+  document.getElementById("finalArea").textContent =
+    finalCm2.toFixed(2) + " cm²";
+
+  document.getElementById("totalPrice").textContent =
+    price.toLocaleString("it-IT", {
+      style: "currency",
+      currency: "EUR"
+    });
+}
+
+document.getElementById("coinPixels").addEventListener("input", calculate);
+document.getElementById("coinReal").addEventListener("input", calculate);
+document.getElementById("price").addEventListener("input", calculate);
+
+draw();
+</script>
+
+</body>
 </html>
