@@ -125,6 +125,13 @@ input[type=file] {display:none}
   color:var(--orange);
   margin:5px 0;
 }
+.price {
+  font-family:"Barlow Condensed",sans-serif;
+  font-size:38px;
+  font-weight:800;
+  color:var(--green);
+  margin:5px 0;
+}
 .item {
   display:flex;
   justify-content:space-between;
@@ -153,45 +160,24 @@ input[type=file] {display:none}
 <main>
 
   <div class="panel">
-    <div class="step">FASE 01</div>
-    <h2>FOTOGRAFIA PANORAMICA</h2>
-    <p>
-      Scatta una prima fotografia generale della zona.
-      Questa immagine viene conservata come riferimento.
-    </p>
-
-    <label class="fileButton secondary" for="photo1">
-      CARICA PRIMA FOTOGRAFIA
-    </label>
-
-    <input id="photo1" type="file" accept="image/*" capture="environment">
-
-    <img id="preview1" class="preview" alt="Prima fotografia">
-
-    <div id="status1" class="status">
-      Nessuna fotografia caricata.
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="step">FASE 02</div>
+    <div class="step">FOTOGRAFIA</div>
     <h2>FOTOGRAFIA PER LA MISURAZIONE</h2>
+
     <p>
-      Scatta una seconda fotografia dall'alto.
-      Il foglio A4 deve essere completamente visibile insieme
-      agli oggetti da misurare.
+      Fotografa dall'alto il foglio A4 e tutti gli oggetti
+      da misurare. Il foglio deve essere completamente visibile.
     </p>
 
-    <label class="fileButton" for="photo2">
-      CARICA SECONDA FOTOGRAFIA
+    <label class="fileButton" for="photo">
+      CARICA FOTOGRAFIA
     </label>
 
-    <input id="photo2" type="file" accept="image/*" capture="environment">
+    <input id="photo" type="file" accept="image/*" capture="environment">
 
-    <img id="preview2" class="preview" alt="Seconda fotografia">
+    <img id="preview" class="preview" alt="Fotografia da analizzare">
 
-    <div id="status2" class="status">
-      In attesa della seconda fotografia.
+    <div id="status" class="status">
+      In attesa della fotografia.
     </div>
 
     <button id="analyze" style="margin-top:14px" disabled>
@@ -207,21 +193,31 @@ input[type=file] {display:none}
   </div>
 
   <div class="panel result" id="results">
+
     <div class="step">RISULTATO</div>
     <h2>SUPERFICI RILEVATE</h2>
 
     <div class="total" id="total">0,0000 m²</div>
 
-    <p>Superficie totale stimata degli oggetti riconosciuti.</p>
+    <p>Superficie totale degli oggetti riconosciuti.</p>
 
     <div id="objectList"></div>
+
+    <div style="border-top:1px solid #484e56;margin-top:18px;padding-top:16px">
+      <div class="step">PREVENTIVO</div>
+      <p>Prezzo applicato: <strong>100,00 €/m²</strong></p>
+      <div class="price" id="price">0,00 €</div>
+      <p>Costo totale calcolato sulla superficie rilevata.</p>
+    </div>
 
     <img id="resultImage" class="preview" alt="Risultato analisi">
 
     <div class="note">
       Misurazione della superficie bidimensionale proiettata.
       Il risultato non rappresenta il volume degli oggetti.
+      Il prezzo è calcolato a 100 euro per metro quadrato.
     </div>
+
   </div>
 
 </main>
@@ -233,27 +229,23 @@ input[type=file] {display:none}
 
 const $ = id => document.getElementById(id);
 
-let firstPhoto = null;
-let secondPhoto = null;
+let photo = null;
 let cvReady = false;
 let busy = false;
 
 const A4_AREA_M2 = 0.210 * 0.297;
+const PRICE_PER_M2 = 100;
 const MAX_SIDE = 1800;
 
-function setStatus(id,message,type="") {
-  const el=$(id);
+function setStatus(message,type="") {
+  const el=$("status");
   el.textContent=message;
   el.className="status "+type;
 }
 
 function updateButton() {
-  $("analyze").disabled = !(
-    cvReady && firstPhoto && secondPhoto && !busy
-  );
+  $("analyze").disabled = !(cvReady && photo && !busy);
 }
-
-/* CARICAMENTO OPENCV */
 
 function waitForOpenCV() {
   const started=Date.now();
@@ -266,25 +258,22 @@ function waitForOpenCV() {
     ) {
       clearInterval(timer);
       cvReady=true;
-      setStatus("cvStatus","Motore di elaborazione pronto.","ok");
+      $("cvStatus").textContent="Motore di elaborazione pronto.";
+      $("cvStatus").className="status ok";
       updateButton();
       return;
     }
 
     if(Date.now()-started>30000) {
       clearInterval(timer);
-      setStatus(
-        "cvStatus",
-        "Impossibile caricare OpenCV. Controlla la connessione e ricarica la pagina.",
-        "error"
-      );
+      $("cvStatus").textContent=
+        "Impossibile caricare OpenCV. Controlla la connessione e ricarica la pagina.";
+      $("cvStatus").className="status error";
     }
   },200);
 }
 
 waitForOpenCV();
-
-/* CARICAMENTO FOTOGRAFIE */
 
 function loadFile(file) {
   return new Promise((resolve,reject)=>{
@@ -304,59 +293,29 @@ function loadFile(file) {
       img.src=reader.result;
     };
 
-    reader.onerror=()=>{
-      reject(new Error("Errore durante il caricamento."));
-    };
+    reader.onerror=()=>reject(new Error("Errore durante il caricamento."));
 
     reader.readAsDataURL(file);
   });
 }
 
-$("photo1").addEventListener("change",async event=>{
+$("photo").addEventListener("change",async event=>{
   try {
-    firstPhoto=await loadFile(event.target.files[0]);
+    photo=await loadFile(event.target.files[0]);
 
-    $("preview1").src=firstPhoto.src;
-    $("preview1").style.display="block";
-
-    setStatus(
-      "status1",
-      "Prima fotografia panoramica caricata correttamente.",
-      "ok"
-    );
-
-  } catch(error) {
-    firstPhoto=null;
-    setStatus("status1",error.message,"error");
-  }
-
-  updateButton();
-});
-
-$("photo2").addEventListener("change",async event=>{
-  try {
-    secondPhoto=await loadFile(event.target.files[0]);
-
-    $("preview2").src=secondPhoto.src;
-    $("preview2").style.display="block";
-
+    $("preview").src=photo.src;
+    $("preview").style.display="block";
     $("results").style.display="none";
 
-    setStatus(
-      "status2",
-      "Seconda fotografia caricata. Pronta per l'analisi.",
-      "ok"
-    );
+    setStatus("Fotografia caricata. Pronta per l'analisi.","ok");
 
   } catch(error) {
-    secondPhoto=null;
-    setStatus("status2",error.message,"error");
+    photo=null;
+    setStatus(error.message,"error");
   }
 
   updateButton();
 });
-
-/* RIDIMENSIONAMENTO IMMAGINE */
 
 function makeWorkingCanvas(img) {
   const scale=Math.min(
@@ -376,8 +335,6 @@ function makeWorkingCanvas(img) {
   return canvas;
 }
 
-/* GEOMETRIA */
-
 function distance(a,b) {
   return Math.hypot(a.x-b.x,a.y-b.y);
 }
@@ -388,7 +345,6 @@ function polygonArea(points) {
   for(let i=0;i<points.length;i++) {
     const p=points[i];
     const q=points[(i+1)%points.length];
-
     sum+=p.x*q.y-q.x*p.y;
   }
 
@@ -406,20 +362,17 @@ function orderCorners(points) {
 
   const ordered=[tl,tr,br,bl];
 
-  const unique=new Set(ordered.map(p=>p.x+","+p.y));
-
-  if(unique.size!==4) return null;
+  if(new Set(ordered.map(p=>p.x+","+p.y)).size!==4) {
+    return null;
+  }
 
   return ordered;
 }
-
-/* RICONOSCIMENTO AUTOMATICO FOGLIO A4 */
 
 function detectA4(src) {
   const gray=new cv.Mat();
   const blurred=new cv.Mat();
   const edges=new cv.Mat();
-
   const contours=new cv.MatVector();
   const hierarchy=new cv.Mat();
 
@@ -427,26 +380,13 @@ function detectA4(src) {
   let bestScore=-Infinity;
 
   try {
-    cv.cvtColor(gray,gray,cv.COLOR_RGBA2GRAY);
-  } catch(error) {
-    // La conversione effettiva viene eseguita sotto.
-  }
-
-  try {
     cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
-
-    cv.GaussianBlur(
-      gray,blurred,new cv.Size(5,5),0
-    );
-
+    cv.GaussianBlur(gray,blurred,new cv.Size(5,5),0);
     cv.Canny(blurred,edges,35,110);
 
     cv.findContours(
-      edges,
-      contours,
-      hierarchy,
-      cv.RETR_LIST,
-      cv.CHAIN_APPROX_SIMPLE
+      edges,contours,hierarchy,
+      cv.RETR_LIST,cv.CHAIN_APPROX_SIMPLE
     );
 
     const imageArea=src.rows*src.cols;
@@ -465,10 +405,7 @@ function detectA4(src) {
         approx=new cv.Mat();
 
         cv.approxPolyDP(
-          contour,
-          approx,
-          0.025*perimeter,
-          true
+          contour,approx,0.025*perimeter,true
         );
 
         if(approx.rows!==4) continue;
@@ -496,8 +433,7 @@ function detectA4(src) {
 
         const area=polygonArea(ordered);
 
-        if(area<imageArea*0.008) continue;
-        if(area>imageArea*0.85) continue;
+        if(area<imageArea*0.008||area>imageArea*0.85) continue;
 
         const width=(
           distance(ordered[0],ordered[1])+
@@ -515,19 +451,12 @@ function detectA4(src) {
 
         if(ratio<1.20||ratio>1.65) continue;
 
-        const ratioError=Math.abs(ratio-Math.SQRT2);
-        const score=Math.log(area/imageArea)-ratioError*5;
+        const score=Math.log(area/imageArea)-
+          Math.abs(ratio-Math.SQRT2)*5;
 
         if(score>bestScore) {
           bestScore=score;
-
-          best={
-            points:ordered,
-            area,
-            ratio,
-            width,
-            height
-          };
+          best={points:ordered,area,ratio};
         }
 
       } finally {
@@ -546,8 +475,6 @@ function detectA4(src) {
     hierarchy.delete();
   }
 }
-
-/* CALCOLO COLORE DEL PAVIMENTO */
 
 function median(values) {
   if(!values.length) return 0;
@@ -571,9 +498,7 @@ function insidePage(x,y,page) {
     if(
       ((a.y>y)!==(b.y>y)) &&
       (x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)
-    ) {
-      inside=!inside;
-    }
+    ) inside=!inside;
   }
 
   return inside;
@@ -584,12 +509,10 @@ function estimateFloorColor(src,page) {
 
   const width=src.cols;
   const height=src.rows;
-
   const step=Math.max(2,Math.floor(Math.max(width,height)/500));
 
   for(let y=0;y<height;y+=step) {
     for(let x=0;x<width;x+=step) {
-
       if(insidePage(x,y,page)) continue;
 
       const index=(y*width+x)*4;
@@ -601,15 +524,11 @@ function estimateFloorColor(src,page) {
   }
 
   if(channels[0].length<20) {
-    throw new Error(
-      "Non riesco a identificare il pavimento intorno al foglio."
-    );
+    throw new Error("Non riesco a identificare il pavimento intorno al foglio.");
   }
 
   return channels.map(median);
 }
-
-/* CREAZIONE MASCHERA OGGETTI */
 
 function makeMask(src,page) {
   const width=src.cols;
@@ -617,10 +536,7 @@ function makeMask(src,page) {
 
   const floor=estimateFloorColor(src,page);
 
-  const mask=new cv.Mat(
-    height,width,cv.CV_8UC1
-  );
-
+  const mask=new cv.Mat(height,width,cv.CV_8UC1);
   mask.setTo(new cv.Scalar(0));
 
   const tolerance=48;
@@ -655,15 +571,11 @@ function makeMask(src,page) {
 
   try {
     cv.fillConvexPoly(
-      pageMask,
-      points,
-      new cv.Scalar(255)
+      pageMask,points,new cv.Scalar(255)
     );
 
     for(let i=0;i<out.length;i++) {
-      if(pageMask.data[i]>0) {
-        out[i]=0;
-      }
+      if(pageMask.data[i]>0) out[i]=0;
     }
 
   } finally {
@@ -671,19 +583,11 @@ function makeMask(src,page) {
     points.delete();
   }
 
-  const kernel=cv.Mat.ones(
-    3,3,cv.CV_8U
-  );
+  const kernel=cv.Mat.ones(3,3,cv.CV_8U);
 
   try {
-    cv.morphologyEx(
-      mask,mask,cv.MORPH_OPEN,kernel
-    );
-
-    cv.morphologyEx(
-      mask,mask,cv.MORPH_CLOSE,kernel
-    );
-
+    cv.morphologyEx(mask,mask,cv.MORPH_OPEN,kernel);
+    cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);
   } finally {
     kernel.delete();
   }
@@ -691,11 +595,8 @@ function makeMask(src,page) {
   return {mask,floor};
 }
 
-/* INDIVIDUAZIONE OGGETTI */
-
 function analyzeObjects(src,page,a4Area) {
   const result=makeMask(src,page);
-
   const mask=result.mask;
 
   const contours=new cv.MatVector();
@@ -705,11 +606,8 @@ function analyzeObjects(src,page,a4Area) {
 
   try {
     cv.findContours(
-      mask,
-      contours,
-      hierarchy,
-      cv.RETR_EXTERNAL,
-      cv.CHAIN_APPROX_SIMPLE
+      mask,contours,hierarchy,
+      cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE
     );
 
     const minArea=Math.max(35,a4Area*0.00015);
@@ -731,7 +629,6 @@ function analyzeObjects(src,page,a4Area) {
         const areaM2=(area/a4Area)*A4_AREA_M2;
 
         objects.push({
-          area,
           areaM2,
           contour:contour.clone()
         });
@@ -741,11 +638,7 @@ function analyzeObjects(src,page,a4Area) {
       }
     }
 
-    return {
-      objects,
-      mask,
-      floor:result.floor
-    };
+    return {objects,mask};
 
   } catch(error) {
     objects.forEach(o=>o.contour.delete());
@@ -758,8 +651,6 @@ function analyzeObjects(src,page,a4Area) {
   }
 }
 
-/* VISUALIZZAZIONE RISULTATO */
-
 function drawResults(src,page,objects) {
   const canvas=document.createElement("canvas");
 
@@ -770,13 +661,11 @@ function drawResults(src,page,objects) {
 
   const imageData=new ImageData(
     new Uint8ClampedArray(src.data),
-    src.cols,
-    src.rows
+    src.cols,src.rows
   );
 
   ctx.putImageData(imageData,0,0);
 
-  // Foglio A4 in verde.
   ctx.beginPath();
 
   page.forEach((p,i)=>{
@@ -789,7 +678,6 @@ function drawResults(src,page,objects) {
   ctx.lineWidth=4;
   ctx.stroke();
 
-  // Oggetti in arancione.
   objects.forEach(obj=>{
     const contour=obj.contour;
 
@@ -819,10 +707,13 @@ function displayResults(objects,src,page) {
     (sum,obj)=>sum+obj.areaM2,0
   );
 
+  const price=total*PRICE_PER_M2;
+
   $("total").textContent=total.toFixed(4)+" m²";
 
-  const list=$("objectList");
+  $("price").textContent=price.toFixed(2)+" €";
 
+  const list=$("objectList");
   list.innerHTML="";
 
   objects.forEach((obj,index)=>{
@@ -843,18 +734,14 @@ function displayResults(objects,src,page) {
     list.textContent="Nessun oggetto riconosciuto.";
   }
 
-  $("resultImage").src=drawResults(
-    src,page,objects
-  );
-
+  $("resultImage").src=drawResults(src,page,objects);
   $("resultImage").style.display="block";
+
   $("results").style.display="block";
 }
 
-/* AVVIO ANALISI */
-
 async function runAnalysis() {
-  if(busy||!cvReady||!firstPhoto||!secondPhoto) return;
+  if(busy||!cvReady||!photo) return;
 
   busy=true;
   updateButton();
@@ -865,14 +752,11 @@ async function runAnalysis() {
   try {
     $("results").style.display="none";
 
-    setStatus(
-      "status2",
-      "Preparazione della seconda fotografia..."
-    );
+    setStatus("Preparazione della fotografia...");
 
     await new Promise(resolve=>setTimeout(resolve,50));
 
-    const canvas=makeWorkingCanvas(secondPhoto);
+    const canvas=makeWorkingCanvas(photo);
 
     const ctx=canvas.getContext(
       "2d",
@@ -885,10 +769,7 @@ async function runAnalysis() {
 
     src=cv.matFromImageData(imageData);
 
-    setStatus(
-      "status2",
-      "Ricerca automatica del foglio A4..."
-    );
+    setStatus("Ricerca automatica del foglio A4...");
 
     await new Promise(resolve=>setTimeout(resolve,50));
 
@@ -904,27 +785,19 @@ async function runAnalysis() {
     const a4Area=pageData.area;
 
     setStatus(
-      "status2",
-      "Foglio A4 individuato. Rapporto lati: "+
-      pageData.ratio.toFixed(3)+
-      ". Avvio misurazione...",
+      "Foglio A4 individuato. Avvio misurazione degli oggetti...",
       "ok"
     );
 
     await new Promise(resolve=>setTimeout(resolve,50));
 
-    const analysis=analyzeObjects(
-      src,page,a4Area
-    );
+    const analysis=analyzeObjects(src,page,a4Area);
 
     objects=analysis.objects;
 
-    displayResults(
-      objects,src,page
-    );
+    displayResults(objects,src,page);
 
     setStatus(
-      "status2",
       "Analisi completata. Riconosciuti "+
       objects.length+" oggetti.",
       "ok"
@@ -936,7 +809,6 @@ async function runAnalysis() {
     $("results").style.display="none";
 
     setStatus(
-      "status2",
       error&&error.message
         ? error.message
         : "Errore durante l'elaborazione.",
@@ -955,10 +827,7 @@ async function runAnalysis() {
   }
 }
 
-$("analyze").addEventListener(
-  "click",
-  runAnalysis
-);
+$("analyze").addEventListener("click",runAnalysis);
 
 </script>
 
