@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="it">
 <head>
@@ -132,6 +131,18 @@ input[type=file] { display: none; }
   color: var(--text);
 }
 
+.btn-active-green {
+  background: #1d2e24;
+  border: 1px solid var(--green);
+  color: var(--green);
+}
+
+.btn-active-orange {
+  background: #2d241e;
+  border: 1px solid var(--orange);
+  color: var(--orange);
+}
+
 .btn:disabled {
   opacity: .45;
   cursor: not-allowed;
@@ -153,20 +164,22 @@ input[type=file] { display: none; }
   overflow: hidden;
   border-radius: 9px;
   background: #111;
+  user-select: none;
+  touch-action: none;
 }
 
 .preview-wrap img {
   display: block;
   width: 100%;
   height: auto;
+  pointer-events: none;
 }
 
-.preview-wrap canvas {
+.preview-wrap svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
 }
 
 .status {
@@ -194,6 +207,13 @@ input[type=file] { display: none; }
 
 .results { display: none; }
 
+.calib-info {
+  font-size: 11px;
+  color: var(--muted);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 .result-row {
   display: flex;
   justify-content: space-between;
@@ -210,6 +230,7 @@ input[type=file] { display: none; }
   display: flex;
   align-items: center;
   gap: 9px;
+  cursor: pointer;
 }
 
 .result-name input {
@@ -218,9 +239,16 @@ input[type=file] { display: none; }
   height: 17px;
 }
 
+.result-index {
+  color: var(--orange);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .result-area {
   font-weight: 700;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .total-box {
@@ -238,6 +266,7 @@ input[type=file] { display: none; }
   margin: 7px 0;
   font-size: 13px;
   color: #dedede;
+  font-variant-numeric: tabular-nums;
 }
 
 .total-price {
@@ -247,6 +276,7 @@ input[type=file] { display: none; }
   font-weight: 800;
   text-align: right;
   margin-top: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 .note {
@@ -283,7 +313,7 @@ footer {
 
   <div class="intro">
     Fotografa dall'alto gli oggetti disposti sul pavimento insieme a un foglio A4.
-    L'intelligenza artificiale riconoscerà le superfici e ne calcolerà l'area.
+    L'intelligenza artificiale riconoscerà le superfici e ne calcolerà l'area in m² con correzione prospettica omografica.
   </div>
 
   <section class="panel">
@@ -303,12 +333,12 @@ footer {
         </label>
       </div>
 
-      <input id="photoInput" type="file" accept="image/*" capture="environment">
+      <input id="photoInput" type="file" accept="image/*">
     </div>
 
     <div class="preview-wrap" id="previewWrap">
       <img id="previewImage" alt="Fotografia da analizzare">
-      <canvas id="overlay"></canvas>
+      <svg id="overlaySvg"></svg>
     </div>
 
     <div class="actions">
@@ -319,6 +349,14 @@ footer {
       <button class="btn btn-secondary" id="resetBtn" onclick="resetApp()">
         NUOVA FOTO
       </button>
+
+      <button class="btn btn-secondary" id="editA4Btn" style="display:none" onclick="toggleEditA4()">
+        REGOLA A4
+      </button>
+
+      <button class="btn btn-active-orange" id="refineBtn" style="display:none" onclick="toggleRefine()">
+        BORDI AFFINATI: ON
+      </button>
     </div>
 
     <div class="status" id="status"></div>
@@ -327,6 +365,7 @@ footer {
   <section class="panel results" id="resultsPanel">
     <h2>02 / SUPERFICI RICONOSCIUTE</h2>
 
+    <div class="calib-info" id="calibInfo"></div>
     <div id="resultsList"></div>
 
     <div class="total-box">
@@ -345,7 +384,7 @@ footer {
 
     <div class="note">
       Puoi escludere un oggetto dal totale togliendo la spunta.
-      Il prezzo viene aggiornato automaticamente.
+      Clicca "REGOLA A4" per trascinare i 4 angoli verdi del foglio A4 oppure tocca una presa per affinarne i vertici.
     </div>
   </section>
 </main>
@@ -356,50 +395,69 @@ footer {
 
 <script>
 const WORKER_URL = "https://regrip.gianmarco-mingolini.workers.dev";
-
 const PRICE_PER_SQM = 100;
-const A4_AREA_CM2 = 623.7;
+const A4_SHORT_CM = 21.0;
+const A4_LONG_CM = 29.7;
+const A4_AREA_CM2 = A4_SHORT_CM * A4_LONG_CM; // 623.7 cm²
 const MAX_IMAGE_SIDE = 1800;
 
 const photoInput = document.getElementById("photoInput");
 const previewImage = document.getElementById("previewImage");
 const previewWrap = document.getElementById("previewWrap");
-const overlay = document.getElementById("overlay");
+const overlaySvg = document.getElementById("overlaySvg");
 const analyzeBtn = document.getElementById("analyzeBtn");
+const editA4Btn = document.getElementById("editA4Btn");
+const refineBtn = document.getElementById("refineBtn");
 const statusBox = document.getElementById("status");
 const resultsPanel = document.getElementById("resultsPanel");
+const calibInfo = document.getElementById("calibInfo");
 
 let selectedImage = null;
-let detectedObjects = [];
+let a4Corners = [];
+let rawObjects = [];
+let measuredObjects = [];
+let currentCalibrator = null;
+let useRefinedMask = true;
+let editingA4 = false;
+let activeObjectId = null;
+let dragTarget = null;
+let activeAbort = null;
 
 photoInput.addEventListener("change", async function() {
   const file = this.files && this.files[0];
-
   if (!file) return;
-
   if (!file.type.startsWith("image/")) {
     showStatus("Seleziona un file immagine valido.", "error");
     return;
   }
 
+  if (activeAbort) {
+    activeAbort.abort();
+    activeAbort = null;
+  }
+
   try {
     selectedImage = await prepareImage(file);
+    a4Corners = [];
+    rawObjects = [];
+    measuredObjects = [];
+    currentCalibrator = null;
+    editingA4 = false;
+    activeObjectId = null;
 
     previewImage.onload = function() {
       previewWrap.style.display = "block";
-      overlay.width = previewImage.naturalWidth;
-      overlay.height = previewImage.naturalHeight;
-      clearOverlay();
+      overlaySvg.setAttribute("viewBox", `0 0 ${selectedImage.width} ${selectedImage.height}`);
+      renderOverlay();
     };
-
     previewImage.src = selectedImage.dataUrl;
 
     analyzeBtn.disabled = false;
+    editA4Btn.style.display = "none";
+    refineBtn.style.display = "none";
     resultsPanel.style.display = "none";
-    detectedObjects = [];
     hideStatus();
-
-  } catch (error) {
+  } catch {
     showStatus("Non riesco ad aprire questa fotografia.", "error");
   }
 });
@@ -407,37 +465,31 @@ photoInput.addEventListener("change", async function() {
 function prepareImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-
     reader.onload = () => {
       const img = new Image();
-
       img.onload = () => {
         let width = img.naturalWidth;
         let height = img.naturalHeight;
-
         const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
-
         width = Math.round(width * scale);
         height = Math.round(height * scale);
 
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
-
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, width, height);
 
         resolve({
           dataUrl: canvas.toDataURL("image/jpeg", 0.88),
           width,
-          height
+          height,
+          imageData: ctx.getImageData(0, 0, width, height)
         });
       };
-
       img.onerror = reject;
       img.src = reader.result;
     };
-
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
@@ -449,32 +501,27 @@ async function analyzePhoto() {
     return;
   }
 
+  if (activeAbort) activeAbort.abort();
+  const controller = new AbortController();
+  activeAbort = controller;
+
   analyzeBtn.disabled = true;
   analyzeBtn.textContent = "ANALISI IN CORSO...";
+  editingA4 = false;
+  activeObjectId = null;
   resultsPanel.style.display = "none";
-  clearOverlay();
-
-  showStatus(
-    "Gemini sta analizzando la fotografia. Attendi qualche istante...",
-    ""
-  );
+  showStatus("Gemini sta analizzando la fotografia. Attendi qualche istante...", "");
 
   try {
     const base64 = selectedImage.dataUrl.split(",")[1];
-
     const response = await fetch(WORKER_URL, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        image: base64,
-        mimeType: "image/jpeg"
-      })
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: base64, mimeType: "image/jpeg" }),
+      signal: controller.signal
     });
 
     let data;
-
     try {
       data = await response.json();
     } catch {
@@ -485,168 +532,582 @@ async function analyzePhoto() {
       throw new Error(data.error || "Errore durante l'analisi.");
     }
 
-    if (!data.boxes || !Array.isArray(data.boxes)) {
-      throw new Error("La risposta dell'intelligenza artificiale non è valida.");
-    }
-
-    processResults(data.boxes);
-
+    parseWorkerResponse(data);
   } catch (error) {
-    showStatus(
-      error.message || "Errore di collegamento al servizio di analisi.",
-      "error"
-    );
-
+    if (error && error.name === "AbortError") return;
+    showStatus(error.message || "Errore di collegamento al servizio di analisi.", "error");
   } finally {
+    if (activeAbort === controller) activeAbort = null;
     analyzeBtn.disabled = false;
     analyzeBtn.textContent = "ANALIZZA SUPERFICI";
   }
 }
 
-function normalizePoints(mask) {
-  if (!Array.isArray(mask)) return [];
-
-  return mask
-    .filter(p => Array.isArray(p) && p.length >= 2)
-    .map(p => ({
-      x: Number(p[0]),
-      y: Number(p[1])
-    }))
-    .filter(p =>
-      Number.isFinite(p.x) &&
-      Number.isFinite(p.y) &&
-      p.x >= 0 && p.x <= 1000 &&
-      p.y >= 0 && p.y <= 1000
-    );
+function clampNorm(v) {
+  return Math.max(0, Math.min(1000, v));
 }
 
-function polygonArea(points) {
-  if (!points || points.length < 3) return 0;
-
-  let area = 0;
-
-  for (let i = 0; i < points.length; i++) {
-    const next = (i + 1) % points.length;
-
-    area += points[i].x * points[next].y;
-    area -= points[next].x * points[i].y;
-  }
-
-  return Math.abs(area) / 2;
+function normalizePoints(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr.map(p => {
+    if (Array.isArray(p) && p.length >= 2) {
+      const x = Number(p[0]);
+      const y = Number(p[1]);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x: clampNorm(x), y: clampNorm(y) } : null;
+    }
+    if (p && typeof p === "object") {
+      const x = Number(p.x);
+      const y = Number(p.y);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x: clampNorm(x), y: clampNorm(y) } : null;
+    }
+    return null;
+  }).filter(Boolean);
 }
 
 function isA4Label(label) {
   const text = String(label || "").toLowerCase();
-
   return (
     text.includes("a4") ||
     text.includes("foglio") ||
-    text.includes("paper sheet")
+    text.includes("paper") ||
+    text.includes("sheet") ||
+    text.includes("document")
   );
 }
 
-function processResults(boxes) {
-  const valid = boxes
-    .map(item => ({
+function parseWorkerResponse(data) {
+  let corners = [];
+  let objs = [];
+
+  if (Array.isArray(data.a4Corners) && Array.isArray(data.objects)) {
+    corners = normalizePoints(data.a4Corners);
+    objs = data.objects.map((item, idx) => ({
+      id: "obj-" + idx,
+      label: String(item.label || "Oggetto " + (idx + 1)),
+      points: normalizePoints(item.polygon || item.mask),
+      selected: true
+    })).filter(item => item.points.length >= 3);
+  } else if (Array.isArray(data.boxes)) {
+    const valid = data.boxes.map(item => ({
       label: String(item.label || "Oggetto"),
-      points: normalizePoints(item.mask)
-    }))
-    .filter(item => item.points.length >= 3);
+      points: normalizePoints(item.mask || item.polygon)
+    })).filter(item => item.points.length >= 3);
 
-  const a4 = valid.find(item => isA4Label(item.label));
+    const a4 = valid.find(item => isA4Label(item.label));
+    if (a4) corners = a4.points.length === 4 ? a4.points : approxQuadFromPolygon(a4.points);
 
-  if (!a4) {
-    throw new Error(
-      "Non riesco a riconoscere il foglio A4. Scatta una nuova foto dall'alto, con il foglio interamente visibile."
-    );
-  }
-
-  const a4Pixels = polygonArea(a4.points);
-
-  if (!Number.isFinite(a4Pixels) || a4Pixels < 100) {
-    throw new Error("Il contorno del foglio A4 non è sufficientemente chiaro.");
-  }
-
-  detectedObjects = valid
-    .filter(item => item !== a4 && !isA4Label(item.label))
-    .map((item, index) => {
-      const pixels = polygonArea(item.points);
-      const areaCm2 = pixels / a4Pixels * A4_AREA_CM2;
-
-      return {
-        id: index,
+    objs = valid
+      .filter(item => item !== a4 && !isA4Label(item.label))
+      .map((item, idx) => ({
+        id: "obj-" + idx,
         label: item.label,
         points: item.points,
-        areaCm2,
         selected: true
-      };
-    })
-    .filter(item =>
-      Number.isFinite(item.areaCm2) &&
-      item.areaCm2 > 0.5
-    );
-
-  if (detectedObjects.length === 0) {
-    throw new Error(
-      "Non sono stati riconosciuti oggetti misurabili accanto al foglio A4."
-    );
+      }));
+  } else {
+    throw new Error("La risposta dell'intelligenza artificiale non è valida.");
   }
 
-  drawContours();
-  renderResults();
+  a4Corners = corners;
+  rawObjects = objs;
 
-  showStatus(
-    "Analisi completata. Controlla i contorni evidenziati e le superfici riconosciute.",
-    "success"
-  );
+  if (a4Corners.length < 3) {
+    editingA4 = true;
+    editA4Btn.style.display = "inline-flex";
+    editA4Btn.textContent = "FINE A4";
+    editA4Btn.className = "btn btn-active-green";
+    renderOverlay();
+    throw new Error("Non riesco a riconoscere il foglio A4. Clicca i 4 angoli del foglio A4 sulla foto per calibrare.");
+  }
+
+  if (rawObjects.length === 0) {
+    editA4Btn.style.display = "inline-flex";
+    renderOverlay();
+    throw new Error("Non sono stati riconosciuti oggetti misurabili accanto al foglio A4.");
+  }
+
+  editA4Btn.style.display = "inline-flex";
+  refineBtn.style.display = "inline-flex";
+  recomputeAndRender();
+  showStatus("Analisi completata. Controlla il contorno verde A4 e le superfici evidenziate.", "success");
 }
 
-function drawContours() {
-  const ctx = overlay.getContext("2d");
+function approxQuadFromPolygon(pts) {
+  const tl = pts.reduce((a, b) => (a.x + a.y < b.x + b.y ? a : b));
+  const br = pts.reduce((a, b) => (a.x + a.y > b.x + b.y ? a : b));
+  const tr = pts.reduce((a, b) => (a.x - a.y > b.x - b.y ? a : b));
+  const bl = pts.reduce((a, b) => (a.x - a.y < b.x - b.y ? a : b));
+  return [tl, tr, br, bl];
+}
 
-  ctx.clearRect(0, 0, overlay.width, overlay.height);
+function polygonArea(points) {
+  if (!points || points.length < 3) return 0;
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const next = (i + 1) % points.length;
+    area += points[i].x * points[next].y - points[next].x * points[i].y;
+  }
+  return Math.abs(area) / 2;
+}
 
-  detectedObjects.forEach((item, index) => {
-    const points = item.points;
+function polygonCentroid(points) {
+  if (points.length === 0) return { x: 0, y: 0 };
+  if (points.length < 3) {
+    return {
+      x: points.reduce((s, p) => s + p.x, 0) / points.length,
+      y: points.reduce((s, p) => s + p.y, 0) / points.length
+    };
+  }
+  let twice = 0, cx = 0, cy = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p1 = points[i], p2 = points[(i + 1) % points.length];
+    const cross = p1.x * p2.y - p2.x * p1.y;
+    twice += cross;
+    cx += (p1.x + p2.x) * cross;
+    cy += (p1.y + p2.y) * cross;
+  }
+  if (Math.abs(twice) < 1e-6) {
+    return {
+      x: points.reduce((s, p) => s + p.x, 0) / points.length,
+      y: points.reduce((s, p) => s + p.y, 0) / points.length
+    };
+  }
+  return { x: cx / (3 * twice), y: cy / (3 * twice) };
+}
 
-    if (points.length < 3) return;
+function toPx(p, w, h) {
+  return { x: p.x / 1000 * w, y: p.y / 1000 * h };
+}
 
-    ctx.beginPath();
+function orderQuadClockwise(pts) {
+  const c = {
+    x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+    y: pts.reduce((s, p) => s + p.y, 0) / pts.length
+  };
+  const sorted = [...pts].sort((a, b) => Math.atan2(a.y - c.y, a.x - c.x) - Math.atan2(b.y - c.y, b.x - c.x));
+  let start = 0, minSum = Infinity;
+  sorted.forEach((p, i) => {
+    if (p.x + p.y < minSum) { minSum = p.x + p.y; start = i; }
+  });
+  return [sorted[start], sorted[(start + 1) % 4], sorted[(start + 2) % 4], sorted[(start + 3) % 4]];
+}
 
-    points.forEach((point, i) => {
-      const x = point.x / 1000 * overlay.width;
-      const y = point.y / 1000 * overlay.height;
+function isConvexQuad(pts) {
+  if (pts.length !== 4) return false;
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i], b = pts[(i + 1) % 4], c = pts[(i + 2) % 4];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(cross) < 1e-3) return false;
+    const s = cross > 0 ? 1 : -1;
+    if (sign === 0) sign = s;
+    else if (sign !== s) return false;
+  }
+  return true;
+}
 
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+function solveLinearSystem(matrix, rhs) {
+  const n = rhs.length;
+  const a = matrix.map((row, i) => [...row, rhs[i]]);
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col, maxVal = Math.abs(a[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(a[r][col]) > maxVal) { maxVal = Math.abs(a[r][col]); pivotRow = r; }
+    }
+    if (maxVal < 1e-10) return null;
+    if (pivotRow !== col) [a[col], a[pivotRow]] = [a[pivotRow], a[col]];
+    const pivot = a[col][col];
+    for (let j = col; j <= n; j++) a[col][j] /= pivot;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = a[r][col];
+      for (let j = col; j <= n; j++) a[r][j] -= f * a[col][j];
+    }
+  }
+  return a.map(row => row[n]);
+}
+
+function computeHomography(src, dst) {
+  const m = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const sx = src[i].x, sy = src[i].y, dx = dst[i].x, dy = dst[i].y;
+    m.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy]); b.push(dx);
+    m.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy]); b.push(dy);
+  }
+  const h = solveLinearSystem(m, b);
+  return h ? [...h, 1] : null;
+}
+
+function projectPoint(h, p) {
+  const d = h[6] * p.x + h[7] * p.y + h[8];
+  if (Math.abs(d) < 1e-8) return null;
+  return { x: (h[0] * p.x + h[1] * p.y + h[2]) / d, y: (h[3] * p.x + h[4] * p.y + h[5]) / d };
+}
+
+function localCm2PerPixel(h, px, py) {
+  const u = h[0] * px + h[1] * py + h[2];
+  const v = h[3] * px + h[4] * py + h[5];
+  const w = h[6] * px + h[7] * py + h[8];
+  if (Math.abs(w) < 1e-7) return null;
+  const w2 = w * w;
+  const dXdx = (h[0] * w - u * h[6]) / w2;
+  const dXdy = (h[1] * w - u * h[7]) / w2;
+  const dYdx = (h[3] * w - v * h[6]) / w2;
+  const dYdy = (h[4] * w - v * h[7]) / w2;
+  const det = Math.abs(dXdx * dYdy - dXdy * dYdx);
+  return Number.isFinite(det) && det > 0 ? det : null;
+}
+
+function buildCalibrator(corners, imgW, imgH) {
+  const pxCorners = corners.map(p => toPx(p, imgW, imgH));
+  const a4PxArea = polygonArea(pxCorners);
+
+  if (pxCorners.length === 4 && a4PxArea > 100) {
+    const ordered = orderQuadClockwise(pxCorners);
+    if (isConvexQuad(ordered)) {
+      const top = Math.hypot(ordered[1].x - ordered[0].x, ordered[1].y - ordered[0].y);
+      const bottom = Math.hypot(ordered[2].x - ordered[3].x, ordered[2].y - ordered[3].y);
+      const left = Math.hypot(ordered[3].x - ordered[0].x, ordered[3].y - ordered[0].y);
+      const right = Math.hypot(ordered[2].x - ordered[1].x, ordered[2].y - ordered[1].y);
+
+      const isLandscape = (top + bottom) >= (left + right);
+      const wCm = isLandscape ? A4_LONG_CM : A4_SHORT_CM;
+      const hCm = isLandscape ? A4_SHORT_CM : A4_LONG_CM;
+      const tiltPct = Math.round(Math.max(
+        Math.abs(top - bottom) / Math.max(1, Math.max(top, bottom)),
+        Math.abs(left - right) / Math.max(1, Math.max(left, right))
+      ) * 100);
+
+      const h = computeHomography(ordered, [
+        { x: 0, y: 0 }, { x: wCm, y: 0 }, { x: wCm, y: hCm }, { x: 0, y: hCm }
+      ]);
+
+      if (h) {
+        return {
+          method: "homography",
+          tiltPct,
+          measurePolygonCm2: pts => {
+            const world = [];
+            for (const p of pts) {
+              const pr = projectPoint(h, toPx(p, imgW, imgH));
+              if (!pr || !Number.isFinite(pr.x) || !Number.isFinite(pr.y)) {
+                return polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) / a4PxArea * A4_AREA_CM2;
+              }
+              world.push(pr);
+            }
+            const area = polygonArea(world);
+            return Number.isFinite(area) && area < 250000
+              ? area
+              : polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) / a4PxArea * A4_AREA_CM2;
+          },
+          pixelAreaCm2: (px, py) => {
+            const j = localCm2PerPixel(h, px, py);
+            return j && j < (A4_AREA_CM2 / Math.max(1, a4PxArea)) * 8
+              ? j
+              : A4_AREA_CM2 / Math.max(1, a4PxArea);
+          }
+        };
+      }
+    }
+  }
+
+  const factor = A4_AREA_CM2 / Math.max(1, a4PxArea);
+  return {
+    method: "planar",
+    tiltPct: 0,
+    measurePolygonCm2: pts => a4PxArea > 1 ? polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) * factor : 0,
+    pixelAreaCm2: () => factor
+  };
+}
+
+function pointInPolygon(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    const hit = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+function refineObjectMask(imageData, polygon, calibrator) {
+  const { width, height, data } = imageData;
+  const pxPoly = polygon.map(p => toPx(p, width, height));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  pxPoly.forEach(p => {
+    if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x; if (p.y > maxY) maxY = p.y;
+  });
+
+  const pad = Math.max(8, Math.round(Math.max(maxX - minX, maxY - minY) * 0.14));
+  const x0 = Math.max(0, Math.floor(minX - pad));
+  const y0 = Math.max(0, Math.floor(minY - pad));
+  const x1 = Math.min(width - 1, Math.ceil(maxX + pad));
+  const y1 = Math.min(height - 1, Math.ceil(maxY + pad));
+
+  let bgR = 0, bgG = 0, bgB = 0, bgCount = 0;
+  const step = Math.max(1, Math.floor(Math.max(x1 - x0, y1 - y0) / 80));
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      if (!pointInPolygon(x, y, pxPoly)) {
+        const idx = (y * width + x) * 4;
+        bgR += data[idx]; bgG += data[idx + 1]; bgB += data[idx + 2]; bgCount++;
+      }
+    }
+  }
+  if (bgCount < 15) return null;
+  bgR /= bgCount; bgG /= bgCount; bgB /= bgCount;
+
+  let varSum = 0;
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      if (!pointInPolygon(x, y, pxPoly)) {
+        const idx = (y * width + x) * 4;
+        const dr = data[idx] - bgR, dg = data[idx + 1] - bgG, db = data[idx + 2] - bgB;
+        varSum += dr * dr + dg * dg + db * db;
+      }
+    }
+  }
+  const bgStd = Math.sqrt(varSum / bgCount);
+  const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+  const bgSum = Math.max(1, bgR + bgG + bgB);
+  const bgCr = bgR / bgSum, bgCg = bgG / bgSum;
+  const threshold = Math.max(20, Math.min(58, bgStd * 1.45 + 12));
+
+  const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+  const mc = document.createElement("canvas");
+  mc.width = rw; mc.height = rh;
+  const mctx = mc.getContext("2d");
+  const mImg = mctx.createImageData(rw, rh);
+
+  let totalCm2 = 0, fg = 0, insideCount = 0;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (!pointInPolygon(x, y, pxPoly)) continue;
+      insideCount++;
+      const idx = (y * width + x) * 4;
+      const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+      const colorDist = Math.hypot(r - bgR, g - bgG, b - bgB);
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const sum = Math.max(1, r + g + b);
+      const chromaDist = Math.hypot(r / sum - bgCr, g / sum - bgCg);
+      const isShadow = lum < bgLum * 0.88 && lum > bgLum * 0.35 && chromaDist < 0.032;
+
+      if (colorDist >= threshold && !isShadow) {
+        fg++;
+        totalCm2 += calibrator.pixelAreaCm2(x, y);
+        const mi = ((y - y0) * rw + (x - x0)) * 4;
+        mImg.data[mi] = 255; mImg.data[mi + 1] = 118; mImg.data[mi + 2] = 38; mImg.data[mi + 3] = 105;
+      }
+    }
+  }
+  if (insideCount < 25 || fg / insideCount < 0.18) return null;
+  mctx.putImageData(mImg, 0, 0);
+  return { areaCm2: totalCm2, maskDataUrl: mc.toDataURL("image/png"), x0, y0, w: rw, h: rh };
+}
+
+function recomputeAndRender() {
+  if (!selectedImage || a4Corners.length < 3) {
+    renderOverlay();
+    return;
+  }
+  currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
+  measuredObjects = rawObjects.map(obj => {
+    const polyArea = currentCalibrator.measurePolygonCm2(obj.points);
+    const refined = refineObjectMask(selectedImage.imageData, obj.points, currentCalibrator);
+    return { ...obj, polyArea, refined };
+  });
+
+  renderOverlay();
+  renderResults();
+}
+
+function getAreaCm2(item) {
+  return useRefinedMask && item.refined ? item.refined.areaCm2 : item.polyArea;
+}
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+
+function clientToNorm(clientX, clientY) {
+  const r = overlaySvg.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  return {
+    x: clampNorm((clientX - r.left) / r.width * 1000),
+    y: clampNorm((clientY - r.top) / r.height * 1000)
+  };
+}
+
+overlaySvg.addEventListener("pointerdown", e => {
+  if (dragTarget) return;
+  if (editingA4 && a4Corners.length < 4) {
+    const pt = clientToNorm(e.clientX, e.clientY);
+    if (pt) {
+      a4Corners.push(pt);
+      recomputeAndRender();
+    }
+    return;
+  }
+  activeObjectId = null;
+  renderOverlay();
+});
+
+overlaySvg.addEventListener("pointermove", e => {
+  if (!dragTarget) return;
+  const pt = clientToNorm(e.clientX, e.clientY);
+  if (!pt) return;
+  if (dragTarget.kind === "a4") {
+    a4Corners[dragTarget.index] = pt;
+  } else {
+    const target = rawObjects.find(o => o.id === dragTarget.id);
+    if (target) target.points[dragTarget.index] = pt;
+  }
+  recomputeAndRender();
+});
+
+window.addEventListener("pointerup", () => { dragTarget = null; });
+
+function renderOverlay() {
+  if (!selectedImage) return;
+  const w = selectedImage.width, h = selectedImage.height;
+  const scale = Math.max(w, h) / 1000;
+  const strokeW = Math.max(2, scale * 2.2);
+  const handleR = Math.max(7, scale * 8.5);
+  const badgeR = Math.max(12, scale * 13.5);
+  const fontSize = Math.max(12, scale * 13);
+
+  overlaySvg.innerHTML = "";
+
+  // A4 green contour
+  if (a4Corners.length >= 2) {
+    const display = a4Corners.length === 4
+      ? orderQuadClockwise(a4Corners.map(p => toPx(p, w, h))).map(p => ({ x: p.x / w * 1000, y: p.y / h * 1000 }))
+      : a4Corners;
+    const ptsStr = display.map(p => `${p.x / 1000 * w},${p.y / 1000 * h}`).join(" ");
+    overlaySvg.appendChild(svgEl(display.length >= 3 ? "polygon" : "polyline", {
+      points: ptsStr,
+      fill: display.length >= 3 ? (editingA4 ? "rgba(99,197,138,0.22)" : "rgba(99,197,138,0.12)") : "none",
+      stroke: "#63c58a",
+      "stroke-width": editingA4 ? strokeW * 1.3 : strokeW,
+      "stroke-dasharray": editingA4 ? "" : `${strokeW * 3} ${strokeW * 2}`
+    }));
+
+    if (display.length >= 3) {
+      const c = toPx(polygonCentroid(display), w, h);
+      overlaySvg.appendChild(svgEl("rect", {
+        x: c.x - badgeR * 1.35, y: c.y - badgeR * 0.8,
+        width: badgeR * 2.7, height: badgeR * 1.6, rx: 4 * scale,
+        fill: "rgba(23,25,28,0.88)", stroke: "#63c58a", "stroke-width": Math.max(1.2, scale * 1.4),
+        "pointer-events": "none"
+      }));
+      const t = svgEl("text", {
+        x: c.x, y: c.y, fill: "#63c58a", "font-size": fontSize * 0.9,
+        "font-weight": 700, "text-anchor": "middle", "dominant-baseline": "central",
+        "pointer-events": "none"
+      });
+      t.textContent = "A4";
+      overlaySvg.appendChild(t);
+    }
+
+    if (editingA4) {
+      a4Corners.forEach((pt, idx) => {
+        const c = toPx(pt, w, h);
+        const hit = svgEl("circle", { cx: c.x, cy: c.y, r: handleR * 1.7, fill: "transparent", style: "cursor:grab" });
+        hit.addEventListener("pointerdown", e => {
+          e.stopPropagation();
+          dragTarget = { kind: "a4", index: idx };
+        });
+        overlaySvg.appendChild(hit);
+        overlaySvg.appendChild(svgEl("circle", {
+          cx: c.x, cy: c.y, r: handleR, fill: "#17191c",
+          stroke: "#63c58a", "stroke-width": Math.max(2, scale * 2.4), "pointer-events": "none"
+        }));
+      });
+    }
+  }
+
+  // Detected objects
+  measuredObjects.forEach((item, idx) => {
+    const isActive = activeObjectId === item.id;
+    const showMask = useRefinedMask && item.refined && item.selected;
+
+    if (showMask) {
+      overlaySvg.appendChild(svgEl("image", {
+        href: item.refined.maskDataUrl,
+        x: item.refined.x0, y: item.refined.y0,
+        width: item.refined.w, height: item.refined.h,
+        preserveAspectRatio: "none", "pointer-events": "none"
+      }));
+    }
+
+    const poly = svgEl("polygon", {
+      points: item.points.map(p => `${p.x / 1000 * w},${p.y / 1000 * h}`).join(" "),
+      fill: !item.selected ? "rgba(167,171,177,0.08)" : (showMask ? "transparent" : "rgba(255,118,38,0.18)"),
+      stroke: !item.selected ? "#7a8088" : "#ff7626",
+      "stroke-width": isActive ? strokeW * 1.4 : strokeW,
+      "stroke-dasharray": showMask && !isActive ? `${strokeW * 2} ${strokeW * 1.5}` : "",
+      "stroke-linejoin": "round",
+      style: "cursor:pointer"
     });
+    poly.addEventListener("pointerdown", e => {
+      e.stopPropagation();
+      activeObjectId = isActive ? null : item.id;
+      renderOverlay();
+    });
+    overlaySvg.appendChild(poly);
 
-    ctx.closePath();
+    const c = toPx(polygonCentroid(item.points), w, h);
+    const cx = Math.max(badgeR + 2, Math.min(w - badgeR - 2, c.x));
+    const cy = Math.max(badgeR + 2, Math.min(h - badgeR - 2, c.y));
+    overlaySvg.appendChild(svgEl("circle", {
+      cx, cy, r: badgeR, fill: "#17191c",
+      stroke: !item.selected ? "#7a8088" : "#ff7626",
+      "stroke-width": Math.max(1.5, scale * 1.8), "pointer-events": "none"
+    }));
+    const t = svgEl("text", {
+      x: cx, y: cy, fill: !item.selected ? "#a7abb1" : "#ff7626",
+      "font-size": fontSize, "font-weight": 700,
+      "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none"
+    });
+    t.textContent = String(idx + 1);
+    overlaySvg.appendChild(t);
 
-    ctx.fillStyle = "rgba(255,118,38,0.18)";
-    ctx.strokeStyle = "#ff7626";
-    ctx.lineWidth = Math.max(2, overlay.width / 500);
-
-    ctx.fill();
-    ctx.stroke();
-
-    const first = points[0];
-
-    const labelX = first.x / 1000 * overlay.width;
-    const labelY = first.y / 1000 * overlay.height;
-
-    ctx.fillStyle = "#ff7626";
-    ctx.font = `bold ${Math.max(14, overlay.width / 55)}px Arial`;
-    ctx.fillText(String(index + 1), labelX + 5, labelY - 5);
+    if (isActive && !editingA4) {
+      item.points.forEach((pt, vIdx) => {
+        const vp = toPx(pt, w, h);
+        const hit = svgEl("circle", { cx: vp.x, cy: vp.y, r: handleR * 1.5, fill: "transparent", style: "cursor:grab" });
+        hit.addEventListener("pointerdown", e => {
+          e.stopPropagation();
+          dragTarget = { kind: "vertex", id: item.id, index: vIdx };
+        });
+        overlaySvg.appendChild(hit);
+        overlaySvg.appendChild(svgEl("circle", {
+          cx: vp.x, cy: vp.y, r: handleR * 0.72, fill: "#17191c",
+          stroke: "#ff7626", "stroke-width": Math.max(1.6, scale * 2), "pointer-events": "none"
+        }));
+      });
+    }
   });
 }
 
 function renderResults() {
   const list = document.getElementById("resultsList");
-
   list.innerHTML = "";
 
-  detectedObjects.forEach(item => {
+  if (currentCalibrator) {
+    calibInfo.textContent =
+      `Calibrazione A4 (623,7 cm²) · ` +
+      (currentCalibrator.method === "homography"
+        ? `Correzione prospettica attiva (inclinazione ~${currentCalibrator.tiltPct}%)`
+        : `Stima planare`) +
+      ` · ${useRefinedMask ? "Maschera pixel anti-ombra" : "Area poligonale AI"}`;
+  }
+
+  measuredObjects.forEach((item, idx) => {
+    const areaCm2 = getAreaCm2(item);
     const row = document.createElement("div");
     row.className = "result-row";
 
@@ -654,49 +1115,69 @@ function renderResults() {
     name.className = "result-name";
 
     const checkbox = document.createElement("input");
-
     checkbox.type = "checkbox";
-    checkbox.checked = true;
-
+    checkbox.checked = item.selected;
     checkbox.addEventListener("change", () => {
+      const target = rawObjects.find(o => o.id === item.id);
+      if (target) target.selected = checkbox.checked;
       item.selected = checkbox.checked;
+      renderOverlay();
       updateTotals();
     });
 
+    const num = document.createElement("span");
+    num.className = "result-index";
+    num.textContent = (idx + 1) + ".";
+
     const label = document.createElement("span");
     label.textContent = item.label;
+    label.addEventListener("click", e => {
+      e.preventDefault();
+      activeObjectId = activeObjectId === item.id ? null : item.id;
+      renderOverlay();
+    });
 
     name.appendChild(checkbox);
+    name.appendChild(num);
     name.appendChild(label);
 
     const area = document.createElement("span");
     area.className = "result-area";
-    area.textContent = formatNumber(item.areaCm2, 1) + " cm²";
+    area.textContent = `${formatNumber(areaCm2 / 10000, 4)} m² (${formatNumber(areaCm2, 1)} cm²)`;
 
     row.appendChild(name);
     row.appendChild(area);
-
     list.appendChild(row);
   });
 
   resultsPanel.style.display = "block";
-
   updateTotals();
 }
 
 function updateTotals() {
-  const totalCm2 = detectedObjects
+  const totalCm2 = measuredObjects
     .filter(item => item.selected)
-    .reduce((sum, item) => sum + item.areaCm2, 0);
+    .reduce((sum, item) => sum + getAreaCm2(item), 0);
 
   const totalM2 = totalCm2 / 10000;
-  const price = totalM2 * PRICE_PER_SQM;
+  document.getElementById("totalArea").textContent = formatNumber(totalM2, 4) + " m²";
+  document.getElementById("totalPrice").textContent = formatNumber(totalM2 * PRICE_PER_SQM, 2) + " €";
+}
 
-  document.getElementById("totalArea").textContent =
-    formatNumber(totalM2, 4) + " m²";
+function toggleEditA4() {
+  editingA4 = !editingA4;
+  activeObjectId = null;
+  editA4Btn.textContent = editingA4 ? "FINE A4" : "REGOLA A4";
+  editA4Btn.className = editingA4 ? "btn btn-active-green" : "btn btn-secondary";
+  renderOverlay();
+}
 
-  document.getElementById("totalPrice").textContent =
-    formatNumber(price, 2) + " €";
+function toggleRefine() {
+  useRefinedMask = !useRefinedMask;
+  refineBtn.textContent = useRefinedMask ? "BORDI AFFINATI: ON" : "BORDI AFFINATI: OFF";
+  refineBtn.className = useRefinedMask ? "btn btn-active-orange" : "btn btn-secondary";
+  renderOverlay();
+  renderResults();
 }
 
 function formatNumber(value, decimals) {
@@ -704,11 +1185,6 @@ function formatNumber(value, decimals) {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals
   });
-}
-
-function clearOverlay() {
-  const ctx = overlay.getContext("2d");
-  ctx.clearRect(0, 0, overlay.width, overlay.height);
 }
 
 function showStatus(message, type) {
@@ -724,17 +1200,26 @@ function hideStatus() {
 }
 
 function resetApp() {
+  if (activeAbort) { activeAbort.abort(); activeAbort = null; }
   photoInput.value = "";
   selectedImage = null;
-  detectedObjects = [];
+  a4Corners = [];
+  rawObjects = [];
+  measuredObjects = [];
+  currentCalibrator = null;
+  editingA4 = false;
+  activeObjectId = null;
 
   previewImage.removeAttribute("src");
   previewWrap.style.display = "none";
   resultsPanel.style.display = "none";
+  editA4Btn.style.display = "none";
+  refineBtn.style.display = "none";
+  editA4Btn.textContent = "REGOLA A4";
+  editA4Btn.className = "btn btn-secondary";
 
+  overlaySvg.innerHTML = "";
   analyzeBtn.disabled = true;
-
-  clearOverlay();
   hideStatus();
 }
 </script>
