@@ -398,8 +398,8 @@ const WORKER_URL = "https://regrip.gianmarco-mingolini.workers.dev";
 const PRICE_PER_SQM = 100;
 const A4_SHORT_CM = 21.0;
 const A4_LONG_CM = 29.7;
-const A4_AREA_CM2 = A4_SHORT_CM * A4_LONG_CM; // 623.7 cm²
-const MAX_IMAGE_SIDE = 1800;
+const A4_AREA_CM2 = A4_SHORT_CM * A4_LONG_CM;
+const MAX_IMAGE_SIDE = 1280;
 
 const photoInput = document.getElementById("photoInput");
 const previewImage = document.getElementById("previewImage");
@@ -415,12 +415,12 @@ const calibInfo = document.getElementById("calibInfo");
 let selectedImage = null;
 let a4Corners = [];
 let rawObjects = [];
-let measuredObjects = [];
 let currentCalibrator = null;
 let useRefinedMask = true;
 let editingA4 = false;
 let activeObjectId = null;
 let dragTarget = null;
+let rafPending = false;
 let activeAbort = null;
 
 photoInput.addEventListener("change", async function() {
@@ -440,7 +440,6 @@ photoInput.addEventListener("change", async function() {
     selectedImage = await prepareImage(file);
     a4Corners = [];
     rawObjects = [];
-    measuredObjects = [];
     currentCalibrator = null;
     editingA4 = false;
     activeObjectId = null;
@@ -481,10 +480,10 @@ function prepareImage(file) {
         ctx.drawImage(img, 0, 0, width, height);
 
         resolve({
-          dataUrl: canvas.toDataURL("image/jpeg", 0.88),
+          dataUrl: canvas.toDataURL("image/jpeg", 0.84),
           width,
           height,
-          imageData: ctx.getImageData(0, 0, width, height)
+          canvas
         });
       };
       img.onerror = reject;
@@ -551,13 +550,11 @@ function normalizePoints(arr) {
   if (!Array.isArray(arr)) return [];
   return arr.map(p => {
     if (Array.isArray(p) && p.length >= 2) {
-      const x = Number(p[0]);
-      const y = Number(p[1]);
+      const x = Number(p[0]), y = Number(p[1]);
       return Number.isFinite(x) && Number.isFinite(y) ? { x: clampNorm(x), y: clampNorm(y) } : null;
     }
     if (p && typeof p === "object") {
-      const x = Number(p.x);
-      const y = Number(p.y);
+      const x = Number(p.x), y = Number(p.y);
       return Number.isFinite(x) && Number.isFinite(y) ? { x: clampNorm(x), y: clampNorm(y) } : null;
     }
     return null;
@@ -585,7 +582,8 @@ function parseWorkerResponse(data) {
       id: "obj-" + idx,
       label: String(item.label || "Oggetto " + (idx + 1)),
       points: normalizePoints(item.polygon || item.mask),
-      selected: true
+      selected: true,
+      maskCache: null
     })).filter(item => item.points.length >= 3);
   } else if (Array.isArray(data.boxes)) {
     const valid = data.boxes.map(item => ({
@@ -602,11 +600,17 @@ function parseWorkerResponse(data) {
         id: "obj-" + idx,
         label: item.label,
         points: item.points,
-        selected: true
+        selected: true,
+        maskCache: null
       }));
   } else {
     throw new Error("La risposta dell'intelligenza artificiale non è valida.");
   }
+
+  // Costruisci la cache della maschera UNA sola volta per ciascun oggetto
+  objs.forEach(o => {
+    o.maskCache = buildMaskCache(selectedImage.canvas, o.points);
+  });
 
   a4Corners = corners;
   rawObjects = objs;
@@ -783,6 +787,8 @@ function buildCalibrator(corners, imgW, imgH) {
       ]);
 
       if (h) {
+        const baseJac = A4_AREA_CM2 / Math.max(1, a4PxArea);
+        const maxJac = baseJac * 8;
         return {
           method: "homography",
           tiltPct,
@@ -791,20 +797,18 @@ function buildCalibrator(corners, imgW, imgH) {
             for (const p of pts) {
               const pr = projectPoint(h, toPx(p, imgW, imgH));
               if (!pr || !Number.isFinite(pr.x) || !Number.isFinite(pr.y)) {
-                return polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) / a4PxArea * A4_AREA_CM2;
+                return polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) * baseJac;
               }
               world.push(pr);
             }
             const area = polygonArea(world);
             return Number.isFinite(area) && area < 250000
               ? area
-              : polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) / a4PxArea * A4_AREA_CM2;
+              : polygonArea(pts.map(pt => toPx(pt, imgW, imgH))) * baseJac;
           },
           pixelAreaCm2: (px, py) => {
             const j = localCm2PerPixel(h, px, py);
-            return j && j < (A4_AREA_CM2 / Math.max(1, a4PxArea)) * 8
-              ? j
-              : A4_AREA_CM2 / Math.max(1, a4PxArea);
+            return j && j < maxJac ? j : baseJac;
           }
         };
       }
@@ -820,52 +824,69 @@ function buildCalibrator(corners, imgW, imgH) {
   };
 }
 
-function pointInPolygon(px, py, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
-    const hit = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
-    if (hit) inside = !inside;
-  }
-  return inside;
-}
+// Maschera veloce in cache: max 96px di lato + rasterizzazione nativa Canvas
+function buildMaskCache(sourceCanvas, polygon) {
+  const imgW = sourceCanvas.width, imgH = sourceCanvas.height;
+  const pxPoly = polygon.map(p => toPx(p, imgW, imgH));
+  if (pxPoly.length < 3) return null;
 
-function refineObjectMask(imageData, polygon, calibrator) {
-  const { width, height, data } = imageData;
-  const pxPoly = polygon.map(p => toPx(p, width, height));
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   pxPoly.forEach(p => {
     if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y;
     if (p.x > maxX) maxX = p.x; if (p.y > maxY) maxY = p.y;
   });
 
-  const pad = Math.max(8, Math.round(Math.max(maxX - minX, maxY - minY) * 0.14));
+  const pad = Math.max(6, Math.round(Math.max(maxX - minX, maxY - minY) * 0.14));
   const x0 = Math.max(0, Math.floor(minX - pad));
   const y0 = Math.max(0, Math.floor(minY - pad));
-  const x1 = Math.min(width - 1, Math.ceil(maxX + pad));
-  const y1 = Math.min(height - 1, Math.ceil(maxY + pad));
+  const x1 = Math.min(imgW - 1, Math.ceil(maxX + pad));
+  const y1 = Math.min(imgH - 1, Math.ceil(maxY + pad));
+  const fullW = x1 - x0 + 1, fullH = y1 - y0 + 1;
+  if (fullW < 4 || fullH < 4) return null;
+
+  const MAX_LOCAL = 96;
+  const scale = Math.min(1, MAX_LOCAL / Math.max(fullW, fullH));
+  const lw = Math.max(8, Math.round(fullW * scale));
+  const lh = Math.max(8, Math.round(fullH * scale));
+  const sx = lw / fullW, sy = lh / fullH;
+  const samplePxArea = (fullW / lw) * (fullH / lh);
+
+  const rgbC = document.createElement("canvas");
+  rgbC.width = lw; rgbC.height = lh;
+  const rctx = rgbC.getContext("2d", { willReadFrequently: true });
+  rctx.drawImage(sourceCanvas, x0, y0, fullW, fullH, 0, 0, lw, lh);
+  const rgbData = rctx.getImageData(0, 0, lw, lh).data;
+
+  const polyC = document.createElement("canvas");
+  polyC.width = lw; polyC.height = lh;
+  const pctx = polyC.getContext("2d", { willReadFrequently: true });
+  pctx.fillStyle = "#fff";
+  pctx.beginPath();
+  pxPoly.forEach((p, i) => {
+    const lx = (p.x - x0) * sx, ly = (p.y - y0) * sy;
+    if (i === 0) pctx.moveTo(lx, ly); else pctx.lineTo(lx, ly);
+  });
+  pctx.closePath();
+  pctx.fill();
+  const polyAlpha = pctx.getImageData(0, 0, lw, lh).data;
 
   let bgR = 0, bgG = 0, bgB = 0, bgCount = 0;
-  const step = Math.max(1, Math.floor(Math.max(x1 - x0, y1 - y0) / 80));
-  for (let y = y0; y <= y1; y += step) {
-    for (let x = x0; x <= x1; x += step) {
-      if (!pointInPolygon(x, y, pxPoly)) {
-        const idx = (y * width + x) * 4;
-        bgR += data[idx]; bgG += data[idx + 1]; bgB += data[idx + 2]; bgCount++;
-      }
+  const totalPx = lw * lh;
+  for (let i = 0; i < totalPx; i++) {
+    const idx = i * 4;
+    if (polyAlpha[idx + 3] < 128) {
+      bgR += rgbData[idx]; bgG += rgbData[idx + 1]; bgB += rgbData[idx + 2]; bgCount++;
     }
   }
   if (bgCount < 15) return null;
   bgR /= bgCount; bgG /= bgCount; bgB /= bgCount;
 
   let varSum = 0;
-  for (let y = y0; y <= y1; y += step) {
-    for (let x = x0; x <= x1; x += step) {
-      if (!pointInPolygon(x, y, pxPoly)) {
-        const idx = (y * width + x) * 4;
-        const dr = data[idx] - bgR, dg = data[idx + 1] - bgG, db = data[idx + 2] - bgB;
-        varSum += dr * dr + dg * dg + db * db;
-      }
+  for (let i = 0; i < totalPx; i++) {
+    const idx = i * 4;
+    if (polyAlpha[idx + 3] < 128) {
+      const dr = rgbData[idx] - bgR, dg = rgbData[idx + 1] - bgG, db = rgbData[idx + 2] - bgB;
+      varSum += dr * dr + dg * dg + db * db;
     }
   }
   const bgStd = Math.sqrt(varSum / bgCount);
@@ -874,19 +895,19 @@ function refineObjectMask(imageData, polygon, calibrator) {
   const bgCr = bgR / bgSum, bgCg = bgG / bgSum;
   const threshold = Math.max(20, Math.min(58, bgStd * 1.45 + 12));
 
-  const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
-  const mc = document.createElement("canvas");
-  mc.width = rw; mc.height = rh;
-  const mctx = mc.getContext("2d");
-  const mImg = mctx.createImageData(rw, rh);
+  const outImg = pctx.createImageData(lw, lh);
+  const out = outImg.data;
+  const coords = [];
+  let insideCount = 0, fgCount = 0;
 
-  let totalCm2 = 0, fg = 0, insideCount = 0;
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      if (!pointInPolygon(x, y, pxPoly)) continue;
+  for (let y = 0; y < lh; y++) {
+    const fullY = y0 + (y + 0.5) / sy;
+    for (let x = 0; x < lw; x++) {
+      const idx = (y * lw + x) * 4;
+      if (polyAlpha[idx + 3] < 128) continue;
       insideCount++;
-      const idx = (y * width + x) * 4;
-      const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+
+      const r = rgbData[idx], g = rgbData[idx + 1], b = rgbData[idx + 2];
       const colorDist = Math.hypot(r - bgR, g - bgG, b - bgB);
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sum = Math.max(1, r + g + b);
@@ -894,16 +915,44 @@ function refineObjectMask(imageData, polygon, calibrator) {
       const isShadow = lum < bgLum * 0.88 && lum > bgLum * 0.35 && chromaDist < 0.032;
 
       if (colorDist >= threshold && !isShadow) {
-        fg++;
-        totalCm2 += calibrator.pixelAreaCm2(x, y);
-        const mi = ((y - y0) * rw + (x - x0)) * 4;
-        mImg.data[mi] = 255; mImg.data[mi + 1] = 118; mImg.data[mi + 2] = 38; mImg.data[mi + 3] = 105;
+        fgCount++;
+        coords.push(x0 + (x + 0.5) / sx, fullY);
+        out[idx] = 255; out[idx + 1] = 118; out[idx + 2] = 38; out[idx + 3] = 105;
       }
     }
   }
-  if (insideCount < 25 || fg / insideCount < 0.18) return null;
-  mctx.putImageData(mImg, 0, 0);
-  return { areaCm2: totalCm2, maskDataUrl: mc.toDataURL("image/png"), x0, y0, w: rw, h: rh };
+
+  if (insideCount < 16 || fgCount / insideCount < 0.18) return null;
+  pctx.putImageData(outImg, 0, 0);
+
+  return {
+    maskDataUrl: polyC.toDataURL("image/png"),
+    x0, y0, w: fullW, h: fullH,
+    samples: new Float32Array(coords),
+    samplePxArea
+  };
+}
+
+function getObjectAreaCm2(item) {
+  if (!currentCalibrator) return 0;
+  if (useRefinedMask && item.maskCache && !(dragTarget && dragTarget.kind === "vertex" && dragTarget.id === item.id)) {
+    const s = item.maskCache.samples;
+    let total = 0;
+    for (let i = 0; i < s.length; i += 2) {
+      total += currentCalibrator.pixelAreaCm2(s[i], s[i + 1]);
+    }
+    return total * item.maskCache.samplePxArea;
+  }
+  return currentCalibrator.measurePolygonCm2(item.points);
+}
+
+function scheduleUpdate() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    recomputeAndRender();
+  });
 }
 
 function recomputeAndRender() {
@@ -912,18 +961,8 @@ function recomputeAndRender() {
     return;
   }
   currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
-  measuredObjects = rawObjects.map(obj => {
-    const polyArea = currentCalibrator.measurePolygonCm2(obj.points);
-    const refined = refineObjectMask(selectedImage.imageData, obj.points, currentCalibrator);
-    return { ...obj, polyArea, refined };
-  });
-
   renderOverlay();
   renderResults();
-}
-
-function getAreaCm2(item) {
-  return useRefinedMask && item.refined ? item.refined.areaCm2 : item.polyArea;
 }
 
 function svgEl(tag, attrs = {}) {
@@ -965,10 +1004,18 @@ overlaySvg.addEventListener("pointermove", e => {
     const target = rawObjects.find(o => o.id === dragTarget.id);
     if (target) target.points[dragTarget.index] = pt;
   }
-  recomputeAndRender();
+  scheduleUpdate();
 });
 
-window.addEventListener("pointerup", () => { dragTarget = null; });
+window.addEventListener("pointerup", () => {
+  if (!dragTarget) return;
+  if (dragTarget.kind === "vertex" && selectedImage) {
+    const target = rawObjects.find(o => o.id === dragTarget.id);
+    if (target) target.maskCache = buildMaskCache(selectedImage.canvas, target.points);
+  }
+  dragTarget = null;
+  recomputeAndRender();
+});
 
 function renderOverlay() {
   if (!selectedImage) return;
@@ -981,7 +1028,6 @@ function renderOverlay() {
 
   overlaySvg.innerHTML = "";
 
-  // A4 green contour
   if (a4Corners.length >= 2) {
     const display = a4Corners.length === 4
       ? orderQuadClockwise(a4Corners.map(p => toPx(p, w, h))).map(p => ({ x: p.x / w * 1000, y: p.y / h * 1000 }))
@@ -1029,16 +1075,16 @@ function renderOverlay() {
     }
   }
 
-  // Detected objects
-  measuredObjects.forEach((item, idx) => {
+  rawObjects.forEach((item, idx) => {
     const isActive = activeObjectId === item.id;
-    const showMask = useRefinedMask && item.refined && item.selected;
+    const isDraggingThis = dragTarget && dragTarget.kind === "vertex" && dragTarget.id === item.id;
+    const showMask = useRefinedMask && item.maskCache && item.selected && !isDraggingThis;
 
     if (showMask) {
       overlaySvg.appendChild(svgEl("image", {
-        href: item.refined.maskDataUrl,
-        x: item.refined.x0, y: item.refined.y0,
-        width: item.refined.w, height: item.refined.h,
+        href: item.maskCache.maskDataUrl,
+        x: item.maskCache.x0, y: item.maskCache.y0,
+        width: item.maskCache.w, height: item.maskCache.h,
         preserveAspectRatio: "none", "pointer-events": "none"
       }));
     }
@@ -1106,8 +1152,8 @@ function renderResults() {
       ` · ${useRefinedMask ? "Maschera pixel anti-ombra" : "Area poligonale AI"}`;
   }
 
-  measuredObjects.forEach((item, idx) => {
-    const areaCm2 = getAreaCm2(item);
+  rawObjects.forEach((item, idx) => {
+    const areaCm2 = getObjectAreaCm2(item);
     const row = document.createElement("div");
     row.className = "result-row";
 
@@ -1118,8 +1164,6 @@ function renderResults() {
     checkbox.type = "checkbox";
     checkbox.checked = item.selected;
     checkbox.addEventListener("change", () => {
-      const target = rawObjects.find(o => o.id === item.id);
-      if (target) target.selected = checkbox.checked;
       item.selected = checkbox.checked;
       renderOverlay();
       updateTotals();
@@ -1155,9 +1199,9 @@ function renderResults() {
 }
 
 function updateTotals() {
-  const totalCm2 = measuredObjects
+  const totalCm2 = rawObjects
     .filter(item => item.selected)
-    .reduce((sum, item) => sum + getAreaCm2(item), 0);
+    .reduce((sum, item) => sum + getObjectAreaCm2(item), 0);
 
   const totalM2 = totalCm2 / 10000;
   document.getElementById("totalArea").textContent = formatNumber(totalM2, 4) + " m²";
@@ -1205,7 +1249,6 @@ function resetApp() {
   selectedImage = null;
   a4Corners = [];
   rawObjects = [];
-  measuredObjects = [];
   currentCalibrator = null;
   editingA4 = false;
   activeObjectId = null;
