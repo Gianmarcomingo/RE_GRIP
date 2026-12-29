@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RE_GRIP – RESTAURO PRESE</title>
+<title>GRIT_LAB – RESTAURO PRESE</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,26 +32,60 @@ body {
 }
 
 header {
-  padding: 24px 18px 18px;
+  position: relative;
+  overflow: hidden;
+  padding: 46px 18px;
   border-bottom: 1px solid var(--border);
   text-align: center;
+  background: var(--bg);
+}
+
+.header-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.header-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(23, 25, 28, 0.65),
+    rgba(23, 25, 28, 0.45),
+    rgba(23, 25, 28, 0.90)
+  );
+  pointer-events: none;
+}
+
+.header-content {
+  position: relative;
+  z-index: 1;
 }
 
 .logo {
   font-family: "Barlow Condensed", sans-serif;
-  font-size: 38px;
+  font-size: 48px;
   font-weight: 800;
-  letter-spacing: 2px;
+  letter-spacing: 3px;
   line-height: 1;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
 }
 
 .logo span { color: var(--orange); }
 
 .subtitle {
-  color: var(--muted);
+  color: #e6e8ec;
   font-size: 11px;
-  letter-spacing: 3px;
-  margin-top: 7px;
+  font-weight: 600;
+  letter-spacing: 4px;
+  margin-top: 8px;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
 }
 
 main {
@@ -288,11 +322,22 @@ input[type=file] { display: none; }
   font-variant-numeric: tabular-nums;
 }
 
+.disclaimer {
+  color: #d2d5da;
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-style: italic;
+}
+
 .note {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.6;
-  margin-top: 13px;
+  margin-top: 10px;
 }
 
 footer {
@@ -304,6 +349,8 @@ footer {
 }
 
 @media (max-width: 430px) {
+  header { padding: 38px 14px; }
+  .logo { font-size: 42px; }
   main { padding: 18px 12px 40px; }
   .panel { padding: 13px; }
   .btn { width: 100%; }
@@ -313,8 +360,17 @@ footer {
 
 <body>
 <header>
-  <div class="logo">RE<span>_</span>GRIP</div>
-  <div class="subtitle">RESTAURO PRESE</div>
+  <img
+    class="header-bg"
+    src="header-holds.jpg"
+    alt="Prese d'arrampicata indoor"
+    onerror="this.style.display='none'"
+  >
+  <div class="header-scrim" aria-hidden="true"></div>
+  <div class="header-content">
+    <div class="logo">GRIT<span>_</span>LAB</div>
+    <div class="subtitle">RESTAURO PRESE</div>
+  </div>
 </header>
 
 <main>
@@ -380,11 +436,15 @@ footer {
 
     <div class="total-box">
       <div class="total-line">
-        <span>Superficie stimata (incl. +15% 3D)</span>
+        <span>Superficie stimata</span>
         <strong id="totalArea">0,0000 m²</strong>
       </div>
 
       <div class="total-price" id="totalPrice">0,00 €</div>
+    </div>
+
+    <div class="disclaimer">
+      Questo preventivo, per quanto attendibile, dovrà sempre essere convalidato in fase di ricezione del materiale presso il nostro stabilimento.
     </div>
 
     <div class="note">
@@ -395,7 +455,7 @@ footer {
 </main>
 
 <footer>
-  RE_GRIP · STRUMENTO DI MISURAZIONE SUPERFICI
+  GRIT_LAB · STRUMENTO DI MISURAZIONE SUPERFICI
 </footer>
 
 <script>
@@ -503,7 +563,6 @@ async function prepareImage(file) {
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, 0, width, height);
 
-    // Un solo buffer pixel da 320px per tutte le prese (leggerissimo su smartphone)
     const bs = Math.min(1, MASK_BUF_MAX / Math.max(width, height));
     const bw = Math.max(16, Math.round(width * bs));
     const bh = Math.max(16, Math.round(height * bs));
@@ -875,7 +934,6 @@ function pointInPoly(px, py, poly) {
   return inside;
 }
 
-// Calcolo puro su Uint8ClampedArray condiviso (zero canvas, zero PNG, < 0.3ms/oggetto!)
 function buildMaskCache(buf, polygon) {
   const { data, width: bw, height: bh, fullWidth, fullHeight } = buf;
   const polyBuf = polygon.map(p => ({ x: p.x / 1000 * bw, y: p.y / 1000 * bh }));
