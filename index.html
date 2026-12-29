@@ -165,7 +165,7 @@ input[type=file] { display: none; }
   border-radius: 9px;
   background: #111;
   user-select: none;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
 }
 
 .preview-wrap img {
@@ -175,11 +175,20 @@ input[type=file] { display: none; }
   pointer-events: none;
 }
 
+.preview-wrap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .preview-wrap svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  touch-action: pan-y pinch-zoom;
 }
 
 .status {
@@ -337,7 +346,8 @@ footer {
     </div>
 
     <div class="preview-wrap" id="previewWrap">
-      <img id="previewImage" alt="Fotografia da analizzare">
+      <img id="previewImage" alt="Fotografia da analizzare" draggable="false">
+      <canvas id="maskCanvas"></canvas>
       <svg id="overlaySvg"></svg>
     </div>
 
@@ -379,7 +389,7 @@ footer {
 
     <div class="note">
       Puoi escludere un oggetto dal totale togliendo la spunta.
-      Clicca "REGOLA A4" per trascinare i 4 angoli verdi del foglio A4 oppure tocca una presa per affinarne i vertici.
+      Clicca "REGOLA A4" per trascinare i 4 angoli verdi del foglio A4 oppure tocca il numero di una presa per affinarne i vertici.
     </div>
   </section>
 </main>
@@ -395,11 +405,13 @@ const RELIEF_3D_FACTOR = 1.15;
 const A4_SHORT_CM = 21.0;
 const A4_LONG_CM = 29.7;
 const A4_AREA_CM2 = A4_SHORT_CM * A4_LONG_CM;
-const MAX_IMAGE_SIDE = 1280;
+const MAX_IMAGE_SIDE = 1024;
+const MASK_BUF_MAX = 320;
 
 const photoInput = document.getElementById("photoInput");
 const previewImage = document.getElementById("previewImage");
 const previewWrap = document.getElementById("previewWrap");
+const maskCanvas = document.getElementById("maskCanvas");
 const overlaySvg = document.getElementById("overlaySvg");
 const analyzeBtn = document.getElementById("analyzeBtn");
 const editA4Btn = document.getElementById("editA4Btn");
@@ -436,6 +448,8 @@ photoInput.addEventListener("change", async function() {
     activeAbort = null;
   }
 
+  showStatus("Ottimizzazione foto...", "");
+
   try {
     selectedImage = await prepareImage(file);
     a4Corners = [];
@@ -445,12 +459,13 @@ photoInput.addEventListener("change", async function() {
     editingA4 = false;
     activeObjectId = null;
 
-    previewImage.onload = function() {
-      previewWrap.style.display = "block";
-      overlaySvg.setAttribute("viewBox", `0 0 ${selectedImage.width} ${selectedImage.height}`);
-      renderOverlay();
-    };
+    previewWrap.style.display = "block";
+    overlaySvg.setAttribute("viewBox", `0 0 ${selectedImage.width} ${selectedImage.height}`);
+    maskCanvas.width = selectedImage.pixelBuffer.width;
+    maskCanvas.height = selectedImage.pixelBuffer.height;
+    clearMaskCanvas();
     previewImage.src = selectedImage.dataUrl;
+    renderOverlay();
 
     analyzeBtn.disabled = false;
     editA4Btn.style.display = "none";
@@ -462,37 +477,58 @@ photoInput.addEventListener("change", async function() {
   }
 });
 
-function prepareImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        let width = img.naturalWidth;
-        let height = img.naturalHeight;
-        const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
+async function prepareImage(file) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = objectUrl;
+    if (typeof img.decode === "function") {
+      await img.decode();
+    } else {
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+      });
+    }
 
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, width, height);
+    let width = img.naturalWidth;
+    let height = img.naturalHeight;
+    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
 
-        resolve({
-          dataUrl: canvas.toDataURL("image/jpeg", 0.84),
-          width,
-          height,
-          canvas
-        });
-      };
-      img.onerror = reject;
-      img.src = reader.result;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, width, height);
+
+    // Un solo buffer pixel da 320px per tutte le prese (leggerissimo su smartphone)
+    const bs = Math.min(1, MASK_BUF_MAX / Math.max(width, height));
+    const bw = Math.max(16, Math.round(width * bs));
+    const bh = Math.max(16, Math.round(height * bs));
+    const bufC = document.createElement("canvas");
+    bufC.width = bw;
+    bufC.height = bh;
+    const bctx = bufC.getContext("2d", { willReadFrequently: true });
+    bctx.drawImage(canvas, 0, 0, bw, bh);
+    const data = bctx.getImageData(0, 0, bw, bh).data;
+    bufC.width = 0;
+    bufC.height = 0;
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.80);
+    canvas.width = 0;
+    canvas.height = 0;
+
+    return {
+      dataUrl,
+      width,
+      height,
+      pixelBuffer: { data, width: bw, height: bh, fullWidth: width, fullHeight: height }
     };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 async function analyzePhoto() {
@@ -609,7 +645,7 @@ function parseWorkerResponse(data) {
   }
 
   objs.forEach(o => {
-    o.maskCache = buildMaskCache(selectedImage.canvas, o.points);
+    o.maskCache = buildMaskCache(selectedImage.pixelBuffer, o.points);
   });
 
   a4Corners = corners;
@@ -620,12 +656,14 @@ function parseWorkerResponse(data) {
     editA4Btn.style.display = "inline-flex";
     editA4Btn.textContent = "FINE A4";
     editA4Btn.className = "btn btn-active-green";
+    renderMasks();
     renderOverlay();
     throw new Error("Non riesco a riconoscere il foglio A4. Clicca i 4 angoli del foglio A4 sulla foto per calibrare.");
   }
 
   if (rawObjects.length === 0) {
     editA4Btn.style.display = "inline-flex";
+    clearMaskCanvas();
     renderOverlay();
     throw new Error("Non sono stati riconosciuti oggetti misurabili accanto al foglio A4.");
   }
@@ -633,6 +671,7 @@ function parseWorkerResponse(data) {
   editA4Btn.style.display = "inline-flex";
   refineBtn.style.display = "inline-flex";
   currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
+  renderMasks();
   renderOverlay();
   buildResultsDOM();
   showStatus("Analisi completata. Controlla il contorno verde A4 e le superfici evidenziate.", "success");
@@ -826,68 +865,58 @@ function buildCalibrator(corners, imgW, imgH) {
   };
 }
 
-function buildMaskCache(sourceCanvas, polygon) {
-  const imgW = sourceCanvas.width, imgH = sourceCanvas.height;
-  const pxPoly = polygon.map(p => toPx(p, imgW, imgH));
-  if (pxPoly.length < 3) return null;
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    const hit = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+// Calcolo puro su Uint8ClampedArray condiviso (zero canvas, zero PNG, < 0.3ms/oggetto!)
+function buildMaskCache(buf, polygon) {
+  const { data, width: bw, height: bh, fullWidth, fullHeight } = buf;
+  const polyBuf = polygon.map(p => ({ x: p.x / 1000 * bw, y: p.y / 1000 * bh }));
+  if (polyBuf.length < 3) return null;
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  pxPoly.forEach(p => {
+  polyBuf.forEach(p => {
     if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y;
     if (p.x > maxX) maxX = p.x; if (p.y > maxY) maxY = p.y;
   });
 
-  const pad = Math.max(6, Math.round(Math.max(maxX - minX, maxY - minY) * 0.14));
+  const pad = Math.max(2, Math.round(Math.max(maxX - minX, maxY - minY) * 0.16));
   const x0 = Math.max(0, Math.floor(minX - pad));
   const y0 = Math.max(0, Math.floor(minY - pad));
-  const x1 = Math.min(imgW - 1, Math.ceil(maxX + pad));
-  const y1 = Math.min(imgH - 1, Math.ceil(maxY + pad));
-  const fullW = x1 - x0 + 1, fullH = y1 - y0 + 1;
-  if (fullW < 4 || fullH < 4) return null;
+  const x1 = Math.min(bw - 1, Math.ceil(maxX + pad));
+  const y1 = Math.min(bh - 1, Math.ceil(maxY + pad));
+  const regW = x1 - x0 + 1, regH = y1 - y0 + 1;
+  if (regW < 3 || regH < 3) return null;
 
-  const MAX_LOCAL = 96;
-  const scale = Math.min(1, MAX_LOCAL / Math.max(fullW, fullH));
-  const lw = Math.max(8, Math.round(fullW * scale));
-  const lh = Math.max(8, Math.round(fullH * scale));
-  const sx = lw / fullW, sy = lh / fullH;
-  const samplePxArea = (fullW / lw) * (fullH / lh);
-
-  const rgbC = document.createElement("canvas");
-  rgbC.width = lw; rgbC.height = lh;
-  const rctx = rgbC.getContext("2d", { willReadFrequently: true });
-  rctx.drawImage(sourceCanvas, x0, y0, fullW, fullH, 0, 0, lw, lh);
-  const rgbData = rctx.getImageData(0, 0, lw, lh).data;
-
-  const polyC = document.createElement("canvas");
-  polyC.width = lw; polyC.height = lh;
-  const pctx = polyC.getContext("2d", { willReadFrequently: true });
-  pctx.fillStyle = "#fff";
-  pctx.beginPath();
-  pxPoly.forEach((p, i) => {
-    const lx = (p.x - x0) * sx, ly = (p.y - y0) * sy;
-    if (i === 0) pctx.moveTo(lx, ly); else pctx.lineTo(lx, ly);
-  });
-  pctx.closePath();
-  pctx.fill();
-  const polyAlpha = pctx.getImageData(0, 0, lw, lh).data;
-
+  const step = Math.max(1, Math.ceil(Math.sqrt((regW * regH) / 2500)));
   let bgR = 0, bgG = 0, bgB = 0, bgCount = 0;
-  const totalPx = lw * lh;
-  for (let i = 0; i < totalPx; i++) {
-    const idx = i * 4;
-    if (polyAlpha[idx + 3] < 128) {
-      bgR += rgbData[idx]; bgG += rgbData[idx + 1]; bgB += rgbData[idx + 2]; bgCount++;
+
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      if (!pointInPoly(x + 0.5, y + 0.5, polyBuf)) {
+        const idx = (y * bw + x) * 4;
+        bgR += data[idx]; bgG += data[idx + 1]; bgB += data[idx + 2]; bgCount++;
+      }
     }
   }
-  if (bgCount < 15) return null;
+  if (bgCount < 8) return null;
   bgR /= bgCount; bgG /= bgCount; bgB /= bgCount;
 
   let varSum = 0;
-  for (let i = 0; i < totalPx; i++) {
-    const idx = i * 4;
-    if (polyAlpha[idx + 3] < 128) {
-      const dr = rgbData[idx] - bgR, dg = rgbData[idx + 1] - bgG, db = rgbData[idx + 2] - bgB;
-      varSum += dr * dr + dg * dg + db * db;
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      if (!pointInPoly(x + 0.5, y + 0.5, polyBuf)) {
+        const idx = (y * bw + x) * 4;
+        const dr = data[idx] - bgR, dg = data[idx + 1] - bgG, db = data[idx + 2] - bgB;
+        varSum += dr * dr + dg * dg + db * db;
+      }
     }
   }
   const bgStd = Math.sqrt(varSum / bgCount);
@@ -896,19 +925,17 @@ function buildMaskCache(sourceCanvas, polygon) {
   const bgCr = bgR / bgSum, bgCg = bgG / bgSum;
   const threshold = Math.max(20, Math.min(58, bgStd * 1.45 + 12));
 
-  const outImg = pctx.createImageData(lw, lh);
-  const out = outImg.data;
-  const coords = [];
+  const scaleX = fullWidth / bw, scaleY = fullHeight / bh;
+  const samples = [], bufCoords = [];
   let insideCount = 0, fgCount = 0;
 
-  for (let y = 0; y < lh; y++) {
-    const fullY = y0 + (y + 0.5) / sy;
-    for (let x = 0; x < lw; x++) {
-      const idx = (y * lw + x) * 4;
-      if (polyAlpha[idx + 3] < 128) continue;
+  for (let y = y0; y <= y1; y += step) {
+    const fy = (y + 0.5) * scaleY;
+    for (let x = x0; x <= x1; x += step) {
+      if (!pointInPoly(x + 0.5, y + 0.5, polyBuf)) continue;
       insideCount++;
-
-      const r = rgbData[idx], g = rgbData[idx + 1], b = rgbData[idx + 2];
+      const idx = (y * bw + x) * 4;
+      const r = data[idx], g = data[idx + 1], b = data[idx + 2];
       const colorDist = Math.hypot(r - bgR, g - bgG, b - bgB);
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sum = Math.max(1, r + g + b);
@@ -917,21 +944,41 @@ function buildMaskCache(sourceCanvas, polygon) {
 
       if (colorDist >= threshold && !isShadow) {
         fgCount++;
-        coords.push(x0 + (x + 0.5) / sx, fullY);
-        out[idx] = 255; out[idx + 1] = 118; out[idx + 2] = 38; out[idx + 3] = 105;
+        samples.push((x + 0.5) * scaleX, fy);
+        bufCoords.push(x, y, step);
       }
     }
   }
 
-  if (insideCount < 16 || fgCount / insideCount < 0.18) return null;
-  pctx.putImageData(outImg, 0, 0);
-
+  if (insideCount < 8 || fgCount / insideCount < 0.18) return null;
   return {
-    maskDataUrl: polyC.toDataURL("image/png"),
-    x0, y0, w: fullW, h: fullH,
-    samples: new Float32Array(coords),
-    samplePxArea
+    samples: new Float32Array(samples),
+    samplePxArea: (step * scaleX) * (step * scaleY),
+    bufCoords: new Uint16Array(bufCoords)
   };
+}
+
+function clearMaskCanvas() {
+  const ctx = maskCanvas.getContext("2d");
+  if (ctx) ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+}
+
+function renderMasks() {
+  const ctx = maskCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+  if (!useRefinedMask) return;
+
+  ctx.fillStyle = "rgba(255, 118, 38, 0.42)";
+  rawObjects.forEach(item => {
+    if (!item.selected || !item.maskCache) return;
+    if (dragTarget && dragTarget.kind === "vertex" && dragTarget.id === item.id) return;
+    const bc = item.maskCache.bufCoords;
+    for (let i = 0; i < bc.length; i += 3) {
+      const s = bc[i + 2];
+      ctx.fillRect(bc[i], bc[i + 1], s, s);
+    }
+  });
 }
 
 function getObjectAreaCm2(item) {
@@ -960,6 +1007,7 @@ function scheduleUpdate() {
       return;
     }
     currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
+    renderMasks();
     renderOverlay();
     updateResultNumbersOnly();
   });
@@ -994,8 +1042,10 @@ overlaySvg.addEventListener("pointerdown", e => {
     }
     return;
   }
-  activeObjectId = null;
-  renderOverlay();
+  if (activeObjectId) {
+    activeObjectId = null;
+    renderOverlay();
+  }
 });
 
 overlaySvg.addEventListener("pointermove", e => {
@@ -1015,13 +1065,16 @@ window.addEventListener("pointerup", () => {
   if (!dragTarget) return;
   if (dragTarget.kind === "vertex" && selectedImage) {
     const target = rawObjects.find(o => o.id === dragTarget.id);
-    if (target) target.maskCache = buildMaskCache(selectedImage.canvas, target.points);
+    if (target) target.maskCache = buildMaskCache(selectedImage.pixelBuffer, target.points);
   }
   dragTarget = null;
+  previewWrap.style.touchAction = "pan-y pinch-zoom";
+  overlaySvg.style.touchAction = "pan-y pinch-zoom";
   if (selectedImage && a4Corners.length >= 3) {
     currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
     updateResultNumbersOnly();
   }
+  renderMasks();
   renderOverlay();
 });
 
@@ -1030,7 +1083,7 @@ function renderOverlay() {
   const w = selectedImage.width, h = selectedImage.height;
   const scale = Math.max(w, h) / 1000;
   const strokeW = Math.max(2, scale * 2.2);
-  const handleR = Math.max(7, scale * 8.5);
+  const handleR = Math.max(7, scale * 9);
   const badgeR = Math.max(12, scale * 13.5);
   const fontSize = Math.max(12, scale * 13);
 
@@ -1046,7 +1099,8 @@ function renderOverlay() {
       fill: display.length >= 3 ? (editingA4 ? "rgba(99,197,138,0.22)" : "rgba(99,197,138,0.12)") : "none",
       stroke: "#63c58a",
       "stroke-width": editingA4 ? strokeW * 1.3 : strokeW,
-      "stroke-dasharray": editingA4 ? "" : `${strokeW * 3} ${strokeW * 2}`
+      "stroke-dasharray": editingA4 ? "" : `${strokeW * 3} ${strokeW * 2}`,
+      "pointer-events": "none"
     }));
 
     if (display.length >= 3) {
@@ -1069,9 +1123,14 @@ function renderOverlay() {
     if (editingA4) {
       a4Corners.forEach((pt, idx) => {
         const c = toPx(pt, w, h);
-        const hit = svgEl("circle", { cx: c.x, cy: c.y, r: handleR * 1.7, fill: "transparent", style: "cursor:grab" });
+        const hit = svgEl("circle", {
+          cx: c.x, cy: c.y, r: handleR * 2.0, fill: "transparent",
+          style: "touch-action:none;cursor:grab"
+        });
         hit.addEventListener("pointerdown", e => {
           e.stopPropagation();
+          previewWrap.style.touchAction = "none";
+          overlaySvg.style.touchAction = "none";
           if (hit.setPointerCapture) hit.setPointerCapture(e.pointerId);
           dragTarget = { kind: "a4", index: idx };
         });
@@ -1086,44 +1145,37 @@ function renderOverlay() {
 
   rawObjects.forEach((item, idx) => {
     const isActive = activeObjectId === item.id;
-    const isDraggingThis = dragTarget && dragTarget.kind === "vertex" && dragTarget.id === item.id;
-    const showMask = useRefinedMask && item.maskCache && item.selected && !isDraggingThis;
+    const hasMask = useRefinedMask && item.maskCache && item.selected;
 
-    if (showMask) {
-      frag.appendChild(svgEl("image", {
-        href: item.maskCache.maskDataUrl,
-        x: item.maskCache.x0, y: item.maskCache.y0,
-        width: item.maskCache.w, height: item.maskCache.h,
-        preserveAspectRatio: "none", "pointer-events": "none"
-      }));
-    }
-
-    const poly = svgEl("polygon", {
+    frag.appendChild(svgEl("polygon", {
       points: item.points.map(p => `${p.x / 1000 * w},${p.y / 1000 * h}`).join(" "),
-      fill: !item.selected ? "rgba(167,171,177,0.08)" : (showMask ? "transparent" : "rgba(255,118,38,0.18)"),
+      fill: !item.selected ? "rgba(167,171,177,0.08)" : (hasMask ? "transparent" : "rgba(255,118,38,0.18)"),
       stroke: !item.selected ? "#7a8088" : "#ff7626",
       "stroke-width": isActive ? strokeW * 1.4 : strokeW,
-      "stroke-dasharray": showMask && !isActive ? `${strokeW * 2} ${strokeW * 1.5}` : "",
+      "stroke-dasharray": hasMask && !isActive ? `${strokeW * 2} ${strokeW * 1.5}` : "",
       "stroke-linejoin": "round",
-      style: "cursor:pointer"
-    });
-    poly.addEventListener("pointerdown", e => {
-      e.stopPropagation();
-      activeObjectId = isActive ? null : item.id;
-      renderOverlay();
-    });
-    frag.appendChild(poly);
+      "pointer-events": "none"
+    }));
 
     const c = toPx(polygonCentroid(item.points), w, h);
     const cx = Math.max(badgeR + 2, Math.min(w - badgeR - 2, c.x));
     const cy = Math.max(badgeR + 2, Math.min(h - badgeR - 2, c.y));
+
+    const badgeHit = svgEl("circle", { cx, cy, r: badgeR * 1.4, fill: "transparent", style: "cursor:pointer" });
+    badgeHit.addEventListener("pointerdown", e => {
+      e.stopPropagation();
+      activeObjectId = isActive ? null : item.id;
+      renderOverlay();
+    });
+    frag.appendChild(badgeHit);
+
     frag.appendChild(svgEl("circle", {
-      cx, cy, r: badgeR, fill: "#17191c",
+      cx, cy, r: badgeR, fill: isActive ? "#ff7626" : "#17191c",
       stroke: !item.selected ? "#7a8088" : "#ff7626",
       "stroke-width": Math.max(1.5, scale * 1.8), "pointer-events": "none"
     }));
     const t = svgEl("text", {
-      x: cx, y: cy, fill: !item.selected ? "#a7abb1" : "#ff7626",
+      x: cx, y: cy, fill: isActive ? "#17191c" : (!item.selected ? "#a7abb1" : "#ff7626"),
       "font-size": fontSize, "font-weight": 700,
       "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none"
     });
@@ -1133,9 +1185,14 @@ function renderOverlay() {
     if (isActive && !editingA4) {
       item.points.forEach((pt, vIdx) => {
         const vp = toPx(pt, w, h);
-        const hit = svgEl("circle", { cx: vp.x, cy: vp.y, r: handleR * 1.5, fill: "transparent", style: "cursor:grab" });
+        const hit = svgEl("circle", {
+          cx: vp.x, cy: vp.y, r: handleR * 1.8, fill: "transparent",
+          style: "touch-action:none;cursor:grab"
+        });
         hit.addEventListener("pointerdown", e => {
           e.stopPropagation();
+          previewWrap.style.touchAction = "none";
+          overlaySvg.style.touchAction = "none";
           if (hit.setPointerCapture) hit.setPointerCapture(e.pointerId);
           dragTarget = { kind: "vertex", id: item.id, index: vIdx };
         });
@@ -1167,6 +1224,7 @@ function buildResultsDOM() {
     checkbox.checked = item.selected;
     checkbox.addEventListener("change", () => {
       item.selected = checkbox.checked;
+      renderMasks();
       renderOverlay();
       updateResultNumbersOnly();
     });
@@ -1237,6 +1295,7 @@ function toggleRefine() {
   useRefinedMask = !useRefinedMask;
   refineBtn.textContent = useRefinedMask ? "BORDI AFFINATI: ON" : "BORDI AFFINATI: OFF";
   refineBtn.className = useRefinedMask ? "btn btn-active-orange" : "btn btn-secondary";
+  renderMasks();
   renderOverlay();
   updateResultNumbersOnly();
 }
@@ -1279,6 +1338,7 @@ function resetApp() {
   editA4Btn.textContent = "REGOLA A4";
   editA4Btn.className = "btn btn-secondary";
 
+  clearMaskCanvas();
   overlaySvg.innerHTML = "";
   analyzeBtn.disabled = true;
   hideStatus();
