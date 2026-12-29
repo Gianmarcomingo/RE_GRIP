@@ -370,13 +370,8 @@ footer {
 
     <div class="total-box">
       <div class="total-line">
-        <span>Superficie selezionata</span>
+        <span>Superficie stimata (incl. +15% 3D)</span>
         <strong id="totalArea">0,0000 m²</strong>
-      </div>
-
-      <div class="total-line">
-        <span>Prezzo al metro quadro</span>
-        <strong>100,00 €</strong>
       </div>
 
       <div class="total-price" id="totalPrice">0,00 €</div>
@@ -396,6 +391,7 @@ footer {
 <script>
 const WORKER_URL = "https://regrip.gianmarco-mingolini.workers.dev";
 const PRICE_PER_SQM = 100;
+const RELIEF_3D_FACTOR = 1.15;
 const A4_SHORT_CM = 21.0;
 const A4_LONG_CM = 29.7;
 const A4_AREA_CM2 = A4_SHORT_CM * A4_LONG_CM;
@@ -411,6 +407,9 @@ const refineBtn = document.getElementById("refineBtn");
 const statusBox = document.getElementById("status");
 const resultsPanel = document.getElementById("resultsPanel");
 const calibInfo = document.getElementById("calibInfo");
+const resultsList = document.getElementById("resultsList");
+const totalAreaEl = document.getElementById("totalArea");
+const totalPriceEl = document.getElementById("totalPrice");
 
 let selectedImage = null;
 let a4Corners = [];
@@ -422,6 +421,7 @@ let activeObjectId = null;
 let dragTarget = null;
 let rafPending = false;
 let activeAbort = null;
+let areaNodeMap = new Map();
 
 photoInput.addEventListener("change", async function() {
   const file = this.files && this.files[0];
@@ -440,6 +440,7 @@ photoInput.addEventListener("change", async function() {
     selectedImage = await prepareImage(file);
     a4Corners = [];
     rawObjects = [];
+    areaNodeMap.clear();
     currentCalibrator = null;
     editingA4 = false;
     activeObjectId = null;
@@ -607,7 +608,6 @@ function parseWorkerResponse(data) {
     throw new Error("La risposta dell'intelligenza artificiale non è valida.");
   }
 
-  // Costruisci la cache della maschera UNA sola volta per ciascun oggetto
   objs.forEach(o => {
     o.maskCache = buildMaskCache(selectedImage.canvas, o.points);
   });
@@ -632,7 +632,9 @@ function parseWorkerResponse(data) {
 
   editA4Btn.style.display = "inline-flex";
   refineBtn.style.display = "inline-flex";
-  recomputeAndRender();
+  currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
+  renderOverlay();
+  buildResultsDOM();
   showStatus("Analisi completata. Controlla il contorno verde A4 e le superfici evidenziate.", "success");
 }
 
@@ -824,7 +826,6 @@ function buildCalibrator(corners, imgW, imgH) {
   };
 }
 
-// Maschera veloce in cache: max 96px di lato + rasterizzazione nativa Canvas
 function buildMaskCache(sourceCanvas, polygon) {
   const imgW = sourceCanvas.width, imgH = sourceCanvas.height;
   const pxPoly = polygon.map(p => toPx(p, imgW, imgH));
@@ -935,15 +936,18 @@ function buildMaskCache(sourceCanvas, polygon) {
 
 function getObjectAreaCm2(item) {
   if (!currentCalibrator) return 0;
+  let base = 0;
   if (useRefinedMask && item.maskCache && !(dragTarget && dragTarget.kind === "vertex" && dragTarget.id === item.id)) {
     const s = item.maskCache.samples;
     let total = 0;
     for (let i = 0; i < s.length; i += 2) {
       total += currentCalibrator.pixelAreaCm2(s[i], s[i + 1]);
     }
-    return total * item.maskCache.samplePxArea;
+    base = total * item.maskCache.samplePxArea;
+  } else {
+    base = currentCalibrator.measurePolygonCm2(item.points);
   }
-  return currentCalibrator.measurePolygonCm2(item.points);
+  return base * RELIEF_3D_FACTOR;
 }
 
 function scheduleUpdate() {
@@ -951,18 +955,14 @@ function scheduleUpdate() {
   rafPending = true;
   requestAnimationFrame(() => {
     rafPending = false;
-    recomputeAndRender();
-  });
-}
-
-function recomputeAndRender() {
-  if (!selectedImage || a4Corners.length < 3) {
+    if (!selectedImage || a4Corners.length < 3) {
+      renderOverlay();
+      return;
+    }
+    currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
     renderOverlay();
-    return;
-  }
-  currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
-  renderOverlay();
-  renderResults();
+    updateResultNumbersOnly();
+  });
 }
 
 function svgEl(tag, attrs = {}) {
@@ -986,7 +986,11 @@ overlaySvg.addEventListener("pointerdown", e => {
     const pt = clientToNorm(e.clientX, e.clientY);
     if (pt) {
       a4Corners.push(pt);
-      recomputeAndRender();
+      if (a4Corners.length >= 3) {
+        currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
+        buildResultsDOM();
+      }
+      renderOverlay();
     }
     return;
   }
@@ -1014,7 +1018,11 @@ window.addEventListener("pointerup", () => {
     if (target) target.maskCache = buildMaskCache(selectedImage.canvas, target.points);
   }
   dragTarget = null;
-  recomputeAndRender();
+  if (selectedImage && a4Corners.length >= 3) {
+    currentCalibrator = buildCalibrator(a4Corners, selectedImage.width, selectedImage.height);
+    updateResultNumbersOnly();
+  }
+  renderOverlay();
 });
 
 function renderOverlay() {
@@ -1026,14 +1034,14 @@ function renderOverlay() {
   const badgeR = Math.max(12, scale * 13.5);
   const fontSize = Math.max(12, scale * 13);
 
-  overlaySvg.innerHTML = "";
+  const frag = document.createDocumentFragment();
 
   if (a4Corners.length >= 2) {
     const display = a4Corners.length === 4
       ? orderQuadClockwise(a4Corners.map(p => toPx(p, w, h))).map(p => ({ x: p.x / w * 1000, y: p.y / h * 1000 }))
       : a4Corners;
     const ptsStr = display.map(p => `${p.x / 1000 * w},${p.y / 1000 * h}`).join(" ");
-    overlaySvg.appendChild(svgEl(display.length >= 3 ? "polygon" : "polyline", {
+    frag.appendChild(svgEl(display.length >= 3 ? "polygon" : "polyline", {
       points: ptsStr,
       fill: display.length >= 3 ? (editingA4 ? "rgba(99,197,138,0.22)" : "rgba(99,197,138,0.12)") : "none",
       stroke: "#63c58a",
@@ -1043,7 +1051,7 @@ function renderOverlay() {
 
     if (display.length >= 3) {
       const c = toPx(polygonCentroid(display), w, h);
-      overlaySvg.appendChild(svgEl("rect", {
+      frag.appendChild(svgEl("rect", {
         x: c.x - badgeR * 1.35, y: c.y - badgeR * 0.8,
         width: badgeR * 2.7, height: badgeR * 1.6, rx: 4 * scale,
         fill: "rgba(23,25,28,0.88)", stroke: "#63c58a", "stroke-width": Math.max(1.2, scale * 1.4),
@@ -1055,7 +1063,7 @@ function renderOverlay() {
         "pointer-events": "none"
       });
       t.textContent = "A4";
-      overlaySvg.appendChild(t);
+      frag.appendChild(t);
     }
 
     if (editingA4) {
@@ -1064,10 +1072,11 @@ function renderOverlay() {
         const hit = svgEl("circle", { cx: c.x, cy: c.y, r: handleR * 1.7, fill: "transparent", style: "cursor:grab" });
         hit.addEventListener("pointerdown", e => {
           e.stopPropagation();
+          if (hit.setPointerCapture) hit.setPointerCapture(e.pointerId);
           dragTarget = { kind: "a4", index: idx };
         });
-        overlaySvg.appendChild(hit);
-        overlaySvg.appendChild(svgEl("circle", {
+        frag.appendChild(hit);
+        frag.appendChild(svgEl("circle", {
           cx: c.x, cy: c.y, r: handleR, fill: "#17191c",
           stroke: "#63c58a", "stroke-width": Math.max(2, scale * 2.4), "pointer-events": "none"
         }));
@@ -1081,7 +1090,7 @@ function renderOverlay() {
     const showMask = useRefinedMask && item.maskCache && item.selected && !isDraggingThis;
 
     if (showMask) {
-      overlaySvg.appendChild(svgEl("image", {
+      frag.appendChild(svgEl("image", {
         href: item.maskCache.maskDataUrl,
         x: item.maskCache.x0, y: item.maskCache.y0,
         width: item.maskCache.w, height: item.maskCache.h,
@@ -1103,12 +1112,12 @@ function renderOverlay() {
       activeObjectId = isActive ? null : item.id;
       renderOverlay();
     });
-    overlaySvg.appendChild(poly);
+    frag.appendChild(poly);
 
     const c = toPx(polygonCentroid(item.points), w, h);
     const cx = Math.max(badgeR + 2, Math.min(w - badgeR - 2, c.x));
     const cy = Math.max(badgeR + 2, Math.min(h - badgeR - 2, c.y));
-    overlaySvg.appendChild(svgEl("circle", {
+    frag.appendChild(svgEl("circle", {
       cx, cy, r: badgeR, fill: "#17191c",
       stroke: !item.selected ? "#7a8088" : "#ff7626",
       "stroke-width": Math.max(1.5, scale * 1.8), "pointer-events": "none"
@@ -1119,7 +1128,7 @@ function renderOverlay() {
       "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none"
     });
     t.textContent = String(idx + 1);
-    overlaySvg.appendChild(t);
+    frag.appendChild(t);
 
     if (isActive && !editingA4) {
       item.points.forEach((pt, vIdx) => {
@@ -1127,33 +1136,26 @@ function renderOverlay() {
         const hit = svgEl("circle", { cx: vp.x, cy: vp.y, r: handleR * 1.5, fill: "transparent", style: "cursor:grab" });
         hit.addEventListener("pointerdown", e => {
           e.stopPropagation();
+          if (hit.setPointerCapture) hit.setPointerCapture(e.pointerId);
           dragTarget = { kind: "vertex", id: item.id, index: vIdx };
         });
-        overlaySvg.appendChild(hit);
-        overlaySvg.appendChild(svgEl("circle", {
+        frag.appendChild(hit);
+        frag.appendChild(svgEl("circle", {
           cx: vp.x, cy: vp.y, r: handleR * 0.72, fill: "#17191c",
           stroke: "#ff7626", "stroke-width": Math.max(1.6, scale * 2), "pointer-events": "none"
         }));
       });
     }
   });
+
+  overlaySvg.replaceChildren(frag);
 }
 
-function renderResults() {
-  const list = document.getElementById("resultsList");
-  list.innerHTML = "";
-
-  if (currentCalibrator) {
-    calibInfo.textContent =
-      `Calibrazione A4 (623,7 cm²) · ` +
-      (currentCalibrator.method === "homography"
-        ? `Correzione prospettica attiva (inclinazione ~${currentCalibrator.tiltPct}%)`
-        : `Stima planare`) +
-      ` · ${useRefinedMask ? "Maschera pixel anti-ombra" : "Area poligonale AI"}`;
-  }
+function buildResultsDOM() {
+  resultsList.innerHTML = "";
+  areaNodeMap.clear();
 
   rawObjects.forEach((item, idx) => {
-    const areaCm2 = getObjectAreaCm2(item);
     const row = document.createElement("div");
     row.className = "result-row";
 
@@ -1166,7 +1168,7 @@ function renderResults() {
     checkbox.addEventListener("change", () => {
       item.selected = checkbox.checked;
       renderOverlay();
-      updateTotals();
+      updateResultNumbersOnly();
     });
 
     const num = document.createElement("span");
@@ -1187,25 +1189,40 @@ function renderResults() {
 
     const area = document.createElement("span");
     area.className = "result-area";
-    area.textContent = `${formatNumber(areaCm2 / 10000, 4)} m² (${formatNumber(areaCm2, 1)} cm²)`;
+    areaNodeMap.set(item.id, area);
 
     row.appendChild(name);
     row.appendChild(area);
-    list.appendChild(row);
+    resultsList.appendChild(row);
   });
 
   resultsPanel.style.display = "block";
-  updateTotals();
+  updateResultNumbersOnly();
 }
 
-function updateTotals() {
-  const totalCm2 = rawObjects
-    .filter(item => item.selected)
-    .reduce((sum, item) => sum + getObjectAreaCm2(item), 0);
+function updateResultNumbersOnly() {
+  if (currentCalibrator) {
+    calibInfo.textContent =
+      `Calibrazione A4 (623,7 cm²) · ` +
+      (currentCalibrator.method === "homography"
+        ? `Correzione prospettica attiva (inclinazione ~${currentCalibrator.tiltPct}%)`
+        : `Stima planare`) +
+      ` · ${useRefinedMask ? "Maschera pixel anti-ombra" : "Area poligonale AI"}`;
+  }
+
+  let totalCm2 = 0;
+  rawObjects.forEach(item => {
+    const areaCm2 = getObjectAreaCm2(item);
+    const node = areaNodeMap.get(item.id);
+    if (node) {
+      node.textContent = `${formatNumber(areaCm2 / 10000, 4)} m² (${formatNumber(areaCm2, 1)} cm²)`;
+    }
+    if (item.selected) totalCm2 += areaCm2;
+  });
 
   const totalM2 = totalCm2 / 10000;
-  document.getElementById("totalArea").textContent = formatNumber(totalM2, 4) + " m²";
-  document.getElementById("totalPrice").textContent = formatNumber(totalM2 * PRICE_PER_SQM, 2) + " €";
+  totalAreaEl.textContent = formatNumber(totalM2, 4) + " m²";
+  totalPriceEl.textContent = formatNumber(totalM2 * PRICE_PER_SQM, 2) + " €";
 }
 
 function toggleEditA4() {
@@ -1221,7 +1238,7 @@ function toggleRefine() {
   refineBtn.textContent = useRefinedMask ? "BORDI AFFINATI: ON" : "BORDI AFFINATI: OFF";
   refineBtn.className = useRefinedMask ? "btn btn-active-orange" : "btn btn-secondary";
   renderOverlay();
-  renderResults();
+  updateResultNumbersOnly();
 }
 
 function formatNumber(value, decimals) {
@@ -1249,6 +1266,7 @@ function resetApp() {
   selectedImage = null;
   a4Corners = [];
   rawObjects = [];
+  areaNodeMap.clear();
   currentCalibrator = null;
   editingA4 = false;
   activeObjectId = null;
